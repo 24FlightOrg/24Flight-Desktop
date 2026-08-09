@@ -4,30 +4,25 @@
   "description": "24Flight",
   "main": "app/src/server.js",
   "type": "module",
-  "homepage": "https://github.com",
+  "homepage": "https://24flight.org/desktop",
   "bugs": {
-    "url": "https://github.com"
+    "url": "https://github.com/24FlightOrg/24Flight-Desktop"
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com"
+    "url": "git+https://github.com/24FlightOrg/24Flight-Desktop"
   },
   "license": "MIT",
   "author": "GreenvillSSnick & scythe_dev <support@24flight.org>",
   "contributors": [
     {
       "name": "GreenvillSSnick",
-      "url": "https://github.com",
+      "url": "https://github.com/GreenvillSSnick",
       "email": "green@24flight.org"
     },
     {
-      "name": "scythe_dev",
-      "url": "https://github.com",
-      "email": "scythe@24flight.org"
-    },
-    {
       "name": "awdev",
-      "url": "https://github.com",
+      "url": "https://github.com/awdev1",
       "email": "awdev@24flight.org"
     }
   ],
