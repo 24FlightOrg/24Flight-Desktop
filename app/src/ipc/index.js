@@ -138,9 +138,10 @@ export const initAutopilot = async () => {
         return true;
     }
     
-    let binaryPath = app.isPackaged
-        ? path.join(process.resourcesPath, 'autopilot', `autopilot.exe`)
-        : path.join(process.cwd(), 'autopilot', `autopilot.exe`);
+    const binaryName = process.platform === 'win32' ? 'autopilot.exe' : 'autopilot';
+    const binaryPath = app.isPackaged
+        ? path.join(process.resourcesPath, 'autopilot', binaryName)
+        : path.join(process.cwd(), 'autopilot', binaryName);
 
     try {
         if (!fs.existsSync(binaryPath)) {

@@ -39,7 +39,7 @@
     "build:win": "npm run build:externals && npx electron-builder --win"
   },
   "devDependencies": {
-    "electron": "^38.2.0",
+    "electron": "38.2.0",
     "electron-builder": "^26.0.12"
   },
   "build": {
@@ -117,19 +117,9 @@
       "target": [
         "AppImage",
         "deb",
-        "rpm",
-        "pacman",
-        "apk"
+        "pacman"
       ],
       "extraResources": [
-        {
-          "from": "install-deps/linux",
-          "to": "install-deps/linux"
-        },
-        {
-          "from": "autopilot/autopilot.exe",
-          "to": "autopilot/autopilot.exe"
-        },
         {
           "from": "autopilot/autopilot",
           "to": "autopilot/autopilot"
@@ -142,17 +132,17 @@
     },
     "deb": {
       "depends": [
-        "openjdk-26-jdk"
+        "openjdk-26-jre"
       ]
     },
     "rpm": {
       "depends": [
-        "java-latest-openjdk-devel"
+        "java-latest-openjdk"
       ]
     },
     "pacman": {
       "depends": [
-        "jdk-openjdk"
+        "jre-openjdk"
       ]
     },
     "apk": {
