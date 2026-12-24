@@ -1,0 +1,14 @@
+version: 0.2.0-beta
+files:
+  - url: 24Flight-0.2.0-beta.AppImage
+    sha512: OfErd06WebGQEug89uA7MVMA2bQ3INhMlBP23GlsyXrz/0UXKKsmcSU4jkg+slRQrk6ok9AvWMLKr5I/AYSCVg==
+    size: 120458915
+  - url: 24flight_0.2.0-beta_amd64.deb
+    sha512: aWAG95t1IoOrns5tO+bgQ/R4ttMFuTtt4YpOjg73yNCHrjoTI/8CImA0KMYOyvk2Jg6K/7b94jolo3Vwdvjhyw==
+    size: 83827250
+  - url: 24flight-0.2.0-beta.pacman
+    sha512: gsFFImwyr56N/AqRxdTQSlVtBSeqMlxBTQX/SPze6ZI793PbYn/6aMDXXZpqSoAQoaulZqbf4JCw2ONUrYOIzg==
+    size: 83849288
+path: 24Flight-0.2.0-beta.AppImage
+sha512: OfErd06WebGQEug89uA7MVMA2bQ3INhMlBP23GlsyXrz/0UXKKsmcSU4jkg+slRQrk6ok9AvWMLKr5I/AYSCVg==
+releaseDate: '2026-12-24T06:13:26.000Z'

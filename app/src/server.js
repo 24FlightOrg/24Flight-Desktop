@@ -316,23 +316,62 @@ function deleteStoredToken() {
   }
 }
 
-// Auto-update feed: GitHub Releases for 24Flight-Desktop. electron-updater
-// picks the right manifest per platform on its own:
-//   Windows -> latest.yml (NSIS installer)
-//   macOS   -> latest-mac.yml (zip target, used for delta/full updates)
-//   Linux   -> latest-linux.yml (AppImage only; deb/pacman installs update
-//              through the distro package manager instead)
-// The matching publish config lives in package.json ("build.publish"), so
-// `electron-builder --publish always` uploads the feeding files + assets to
-// the Latest GitHub release. forceDevUpdateConfig stays OFF in production:
-// it only enables updates from an unpackaged dev run pointed at a local
-// dev-app-update.yml, which would break the packaged feed resolution.
+// Auto-update feed: the update manifests live in the repo root of
+// 24Flight-Desktop (latest.yml / latest-mac.yml / latest-linux.yml), NOT as
+// release assets. The generic provider fetches, per platform:
+//   Windows -> latest.yml        (NSIS installer)
+//   macOS   -> latest-mac.yml    (zip target)
+//   Linux   -> latest-linux.yml  (AppImage; deb/pacman update via the
+//                                 distro package manager instead)
+// from the raw file on the default branch, while the installer files
+// themselves still download from the Latest GitHub Release. To ship an
+// update: bump the version, rebuild, upload the installers to the release,
+// commit the new latest*.yml files to main, push — clients pick it up.
+// Keep in sync: "build.publish" in package.json only controls what
+// electron-builder bakes into app-update.yml; runtime uses this feed
+// instead, with the release-base below for file downloads.
+const UPDATE_MANIFEST_BASE = 'https://raw.githubusercontent.com/24FlightOrg/24Flight-Desktop/main';
+const UPDATE_RELEASE_BASE = 'https://github.com/24FlightOrg/24Flight-Desktop/releases/latest/download';
 function setupAutoUpdater() {
   autoUpdater.setFeedURL({
-    provider: "github",
-    owner: "24FlightOrg",
-    repo: "24Flight-Desktop",
+    provider: "generic",
+    url: UPDATE_MANIFEST_BASE,
   });
+
+  // The manifests name bare files ("24Flight.Setup.0.2.0-beta.exe"); the
+  // generic provider would resolve them against the raw-file base, which is
+  // wrong — installers live on the GitHub Release. Rewrite each resolved
+  // file URL to the release download base. Absolute URLs in the manifests
+  // are already handled by resolveFiles/newUrlFromBase.
+  const rawManifestHost = new URL(UPDATE_MANIFEST_BASE).host;
+  const patchFileUrls = (info) => {
+    try {
+      const files = info && (info.files || (info.path ? [{ url: info.path }] : null));
+      if (!Array.isArray(files)) return info;
+      for (const file of files) {
+        if (!file || !file.url) continue;
+        try {
+          const u = new URL(file.url);
+          if (u.host === rawManifestHost) {
+            const name = decodeURIComponent(u.pathname.split('/').filter(Boolean).pop() || '');
+            file.url = `${UPDATE_RELEASE_BASE}/${encodeURIComponent(name)}`;
+          }
+        } catch { /* relative or already-absolute release URL: leave it */ }
+      }
+      if (info.path) {
+        try {
+          const u = new URL(info.path);
+          if (u.host === rawManifestHost) {
+            const name = decodeURIComponent(u.pathname.split('/').filter(Boolean).pop() || '');
+            info.path = `${UPDATE_RELEASE_BASE}/${encodeURIComponent(name)}`;
+          }
+        } catch { /* leave */ }
+      }
+    } catch { /* never break update checks over URL rewriting */ }
+    return info;
+  };
+  autoUpdater.on('update-available', patchFileUrls);
+  autoUpdater.on('update-downloaded', patchFileUrls);
 
   autoUpdater.autoDownload = true;
   autoUpdater.autoInstallOnAppQuit = true;

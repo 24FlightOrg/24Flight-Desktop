@@ -1,3 +1,8 @@
-version: 0.1.0-beta
-path: https://github.com/24FlightOrg/24Flight-Desktop/releases/download/v0.1.0-beta/24Flight.Setup.0.1.0-beta.exe
-sha512: 4EA3F453E9127C1D57169400CF6639CD3FDD72790F1EAE1831452D4F0D07DAD6B4029A3A282C14190AFC9A4D3F9D273BA73AD3D0E455D1366C300F6AB283038B
+version: 0.2.0-beta
+files:
+  - url: 24Flight.Setup.0.2.0-beta.exe
+    sha512: 1XOV7cP72z1397VQc0AQzKo8oL3wEbCjdKSg4FGoFBfNqrQEQR09wxR6joXN6D4tt0bP5UAz0MKjiS19AqdlxQ==
+    size: 313109494
+path: 24Flight.Setup.0.2.0-beta.exe
+sha512: 1XOV7cP72z1397VQc0AQzKo8oL3wEbCjdKSg4FGoFBfNqrQEQR09wxR6joXN6D4tt0bP5UAz0MKjiS19AqdlxQ==
+releaseDate: '2026-12-24T06:13:26.000Z'
