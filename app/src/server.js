@@ -316,13 +316,29 @@ function deleteStoredToken() {
   }
 }
 
+// Auto-update feed: GitHub Releases for 24Flight-Desktop. electron-updater
+// picks the right manifest per platform on its own:
+//   Windows -> latest.yml (NSIS installer)
+//   macOS   -> latest-mac.yml (zip target, used for delta/full updates)
+//   Linux   -> latest-linux.yml (AppImage only; deb/pacman installs update
+//              through the distro package manager instead)
+// The matching publish config lives in package.json ("build.publish"), so
+// `electron-builder --publish always` uploads the feeding files + assets to
+// the Latest GitHub release. forceDevUpdateConfig stays OFF in production:
+// it only enables updates from an unpackaged dev run pointed at a local
+// dev-app-update.yml, which would break the packaged feed resolution.
 function setupAutoUpdater() {
   autoUpdater.setFeedURL({
-    provider: "generic",
-    url: "https://githubusercontent.com"
+    provider: "github",
+    owner: "24FlightOrg",
+    repo: "24Flight-Desktop",
   });
 
-  autoUpdater.forceDevUpdateConfig = true;
+  autoUpdater.autoDownload = true;
+  autoUpdater.autoInstallOnAppQuit = true;
+  if (!app.isPackaged) {
+    autoUpdater.forceDevUpdateConfig = true;
+  }
 
   autoUpdater.on('checking-for-update', () => {
     console.log('Checking for updates...');
@@ -341,7 +357,8 @@ function setupAutoUpdater() {
   });
 
   autoUpdater.on('update-downloaded', (info) => {
-    dialog.showMessageBox(mainWindow, {
+    const target = win && !win.isDestroyed() ? win : undefined;
+    dialog.showMessageBox(target, {
       type: 'info',
       buttons: ['Restart and Update Now', 'Later'],
       defaultId: 0,
