@@ -5,6 +5,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>24Flight</title>
+    <link rel="stylesheet" href="/css/app.css" />
     <link rel="stylesheet" href="/topbar/topbar.css" />
     <link rel="stylesheet" href="css/index.css" />
 </head>
@@ -12,69 +13,94 @@
 <body>
     <div class="top-bar" id="top-bar"></div>
 
-    <div class="page-wrap">
-        <main class="dashboard-container">
-            <section class="dashboard-left">
-                <div class="greeting-section">
-                    <h1>Welcome back, <span id="username-display">Unknown</span>.</h1>
-                    <p class="subtitle">Open part of our app to get started!</p>
+    <div id="app-content">
+        <div class="page-scroll dashboard-scroll">
+            <header class="dash-head">
+                <div>
+                    <h1>Welcome back, <span id="username-display">Unknown</span></h1>
+                    <p class="subtitle">Pick a tool to get started. Everything runs locally and talks to the live 24Flight network.</p>
                 </div>
+            </header>
 
-                <div class="tiles-grid">
-                    <a class="tile" id="btn-map" href="areas/map.html">
-                        <span class="tile-icon">🗺️</span>
-                        <span class="tile-label">Live Map</span>
-                    </a>
-                    <a class="tile" id="btn-autopilot" href="areas/autopilot.html">
-                        <span class="tile-icon">✈️</span>
-                        <span class="tile-label">Autopilot</span>
-                    </a>
-                    <a class="tile" id="btn-tcas" href="areas/tcas.html">
-                        <span class="tile-icon">📡</span>
-                        <span class="tile-label">TCAS</span>
-                    </a>
-                    <a class="tile" id="btn-overlay" href="areas/overlay.html">
-                        <span class="tile-icon">🎮</span>
-                        <span class="tile-label">Overlay</span>
-                    </a>
-                </div>
+            <section class="module-grid">
+                <a class="module-card" href="areas/map.html">
+                    <span class="module-icon">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M1 6v16l7-4 8 4 7-4V2l-7 4-8-4-7 4z"/><line x1="8" y1="2" x2="8" y2="18"/><line x1="16" y1="6" x2="16" y2="22"/></svg>
+                    </span>
+                    <span class="module-body">
+                        <span class="module-title">Live Map</span>
+                        <span class="module-desc">Track every aircraft on the PTFS map, open flight plans, and follow trails.</span>
+                    </span>
+                    <span class="module-arrow">→</span>
+                </a>
+
+                <a class="module-card" href="areas/autopilot.html">
+                    <span class="module-icon">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 19h19"/><path d="M5 21c4.5-6 9.5-9 14-9"/><circle cx="12" cy="8" r="2"/><path d="M12 3v3"/></svg>
+                    </span>
+                    <span class="module-body">
+                        <span class="module-title">Autopilot <span class="badge">Beta</span></span>
+                        <span class="module-desc">Build a waypoint route on the map and hand it to the autopilot bridge.</span>
+                    </span>
+                    <span class="module-arrow">→</span>
+                </a>
+
+                <a class="module-card" href="areas/tcas.html">
+                    <span class="module-icon">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M1.42 9a16 16 0 0 1 21.16 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><line x1="12" y1="20" x2="12.01" y2="20"/></svg>
+                    </span>
+                    <span class="module-body">
+                        <span class="module-title">TCAS Monitor</span>
+                        <span class="module-desc">Watch airborne traffic for separation conflicts involving your aircraft.</span>
+                    </span>
+                    <span class="module-arrow">→</span>
+                </a>
+
+                <a class="module-card" href="areas/overlay.html">
+                    <span class="module-icon">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+                    </span>
+                    <span class="module-body">
+                        <span class="module-title">Game Overlay</span>
+                        <span class="module-desc">Attach a transparent flight HUD and mini-map onto your simulator window.</span>
+                    </span>
+                    <span class="module-arrow">→</span>
+                </a>
             </section>
 
-            <section class="dashboard-right">
-                <div class="info-card">
-                    <h2>System Status</h2>
-                    <div class="status-item">
-                        <span class="status-label">Server Connection</span>
-                        <span class="status-value" data-type="connection">Connecting...</span>
+            <section class="dash-bottom">
+                <div class="card">
+                    <h2>System status</h2>
+                    <div class="status-row">
+                        <span class="status-label">Server connection</span>
+                        <span class="status-value" data-type="connection"><span class="dot"></span><span class="status-text">Connecting…</span></span>
                     </div>
-                    <div class="status-item">
-                        <span class="status-label">Data Stream</span>
-                        <span class="status-value" data-type="datastream">Inactive</span>
+                    <div class="status-row">
+                        <span class="status-label">Live data stream</span>
+                        <span class="status-value" data-type="datastream"><span class="dot"></span><span class="status-text">Inactive</span></span>
                     </div>
-                    <div class="status-item">
-                        <span class="status-label">Version</span>
-                        <span class="status-value" data-type="version">--</span>
+                    <div class="status-row">
+                        <span class="status-label">App version</span>
+                        <span class="status-value mono" data-type="version">--</span>
                     </div>
                 </div>
 
-                <div class="info-card">
-                    <h2>Quick Stats</h2>
-                    <div class="status-item">
-                        <span class="status-label">Active Flights</span>
-                        <span class="status-value" data-type="flights">--</span>
+                <div class="card">
+                    <h2>Network</h2>
+                    <div class="stat-big">
+                        <span class="stat-value mono" data-type="flights">--</span>
+                        <span class="stat-label">aircraft currently tracked</span>
                     </div>
+                    <p class="stat-hint">Updates live as aircraft join and leave the network. Shortcuts: <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>O</kbd> overlay · <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Alt</kbd>+<kbd>K</kbd> stop autopilot</p>
                 </div>
             </section>
-        </main>
+        </div>
     </div>
 
     <script>
-        window.topBarSettings = {
-            title: "24Flight",
-        };
+        window.topBarSettings = { title: "24Flight — Home", navActive: "home" };
     </script>
     <script src="/topbar/topbar.js"></script>
-
     <script src="js/index.js"></script>
 </body>
 

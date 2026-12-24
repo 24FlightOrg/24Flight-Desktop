@@ -6,7 +6,9 @@
     const waypointList = document.getElementById('waypoint-list');
     const addWaypointBtn = document.getElementById('add-waypoint-btn');
     const clearWaypointsBtn = document.getElementById('clear-waypoints-btn');
-    const startAutopilotBtn = document.getElementById('start-autopilot-btn');
+    const apToggleBtn = document.getElementById('ap-toggle-btn');
+    const apCheckResults = document.getElementById('ap-check-results');
+    const apOverrideBtn = document.getElementById('ap-override-btn');
     const routeStatus = document.getElementById('route-status');
     const waypointXInput = document.getElementById('waypoint-x');
     const waypointYInput = document.getElementById('waypoint-y');
@@ -14,6 +16,7 @@
     const yokeDisplay = document.getElementById('yoke-display');
     const yokeFill = document.getElementById('yoke-fill');
     const yokeValue = document.getElementById('yoke-value');
+    const javaWorkerStatus = document.getElementById('java-worker-status');
 
     let map = null;
     let waypointMarkers = [];
@@ -244,11 +247,122 @@
         };
     }
 
-    function sendRoute() {
+    let autopilotRunning = false;
+    let lastCheckProblems = [];
+
+    function setRunningUI(running) {
+        autopilotRunning = Boolean(running);
+        if (!apToggleBtn) return;
+        apToggleBtn.disabled = false;
+        apToggleBtn.classList.toggle('is-running', autopilotRunning);
+        apToggleBtn.textContent = autopilotRunning ? 'Stop autopilot' : 'Start autopilot';
+    }
+
+    function hideCheckResults() {
+        lastCheckProblems = [];
+        if (apCheckResults) {
+            apCheckResults.classList.add('hidden');
+            apCheckResults.innerHTML = '';
+        }
+        if (apOverrideBtn) apOverrideBtn.classList.add('hidden');
+    }
+
+    // Show every failed check with how to fix it, and reveal the small
+    // bottom-right override so the user can start anyway if they want to.
+    function showCheckFailures(problems) {
+        lastCheckProblems = Array.isArray(problems) ? problems : [];
+        if (apCheckResults) {
+            apCheckResults.innerHTML = '';
+            const heading = document.createElement('h2');
+            heading.textContent = 'Autopilot can’t start yet — fix these first:';
+            apCheckResults.appendChild(heading);
+            const list = document.createElement('ul');
+            lastCheckProblems.forEach((problem) => {
+                const item = document.createElement('li');
+                const title = document.createElement('strong');
+                title.textContent = `${problem.title || 'Problem'}: `;
+                item.appendChild(title);
+                const detail = document.createElement('span');
+                detail.textContent = problem.detail || '';
+                item.appendChild(detail);
+                if (problem.fix) {
+                    const fix = document.createElement('div');
+                    fix.className = 'fix';
+                    fix.textContent = `Fix: ${problem.fix}`;
+                    item.appendChild(fix);
+                }
+                list.appendChild(item);
+            });
+            apCheckResults.appendChild(list);
+            const intro = document.createElement('p');
+            intro.textContent = 'Fix the items above, then press Start autopilot to check again.';
+            apCheckResults.appendChild(intro);
+            const actions = document.createElement('div');
+            actions.className = 'check-actions';
+
+            // One-click fix for the Linux input problem: 24Flight asks for
+            // the administrator password (polkit), sets up /dev/uinput
+            // permissions, starts its own ydotool daemon, then re-checks.
+            const canAutoFix = lastCheckProblems.some((p) => p && p.canAutoFix);
+            if (canAutoFix && window.autopilot && typeof window.autopilot.setupInput === 'function') {
+                const fixBtn = document.createElement('button');
+                fixBtn.type = 'button';
+                fixBtn.className = 'btn-primary';
+                fixBtn.textContent = 'Fix it for me';
+                fixBtn.title = '24Flight will ask for your administrator password, then set up keyboard-input permissions and start the ydotool daemon automatically — no terminal needed.';
+                fixBtn.addEventListener('click', async () => {
+                    fixBtn.disabled = true;
+                    fixBtn.textContent = 'Waiting for password prompt…';
+                    try {
+                        const result = await window.autopilot.setupInput();
+                        if (result && result.ok) {
+                            showStatus(result.message || 'Input permissions fixed. Re-checking autopilot…', 'success');
+                            await handleToggle();
+                        } else {
+                            fixBtn.disabled = false;
+                            fixBtn.textContent = 'Fix it for me';
+                            showStatus((result && result.message) || 'Automatic setup did not complete.', 'error');
+                        }
+                    } catch (err) {
+                        fixBtn.disabled = false;
+                        fixBtn.textContent = 'Fix it for me';
+                        showStatus(`Automatic setup failed: ${err && err.message ? err.message : err}`, 'error');
+                    }
+                });
+                actions.appendChild(fixBtn);
+            }
+
+            const recheckBtn = document.createElement('button');
+            recheckBtn.type = 'button';
+            recheckBtn.textContent = 'Check again';
+            recheckBtn.addEventListener('click', () => handleToggle());
+            actions.appendChild(recheckBtn);
+            apCheckResults.appendChild(actions);
+            apCheckResults.classList.remove('hidden');
+        }
+        if (apOverrideBtn) apOverrideBtn.classList.remove('hidden');
+        showStatus('Autopilot check failed. See the list below for how to fix it.', 'error');
+    }
+
+    function stopAutopilot() {
+        if (window.autopilot && typeof window.autopilot.stop === 'function') {
+            try { window.autopilot.stop(); } catch (err) { console.warn('Autopilot stop failed:', err); }
+        }
+        // The main process also broadcasts state; update now so the button
+        // never gets stuck on “Stop” if that message is missed.
+        setRunningUI(false);
+        hideCheckResults();
+        showStatus('Autopilot stopped.', 'info');
+    }
+
+    // Send the route without running the pre-flight check (override path).
+    function sendRouteNow() {
         try {
             const payload = buildRoutePayload();
             if (window.autopilot && typeof window.autopilot.sendRoute === 'function') {
                 window.autopilot.sendRoute(payload);
+                setRunningUI(true);
+                hideCheckResults();
                 showStatus('Route sent to the autopilot bridge.', 'success');
             } else {
                 showStatus('Autopilot bridge is not available.', 'error');
@@ -258,11 +372,62 @@
         }
     }
 
+    // Merged Start/Stop: when running it stops; otherwise it runs the
+    // readiness check first and only engages if every check passes.
+    async function handleToggle() {
+        if (autopilotRunning) {
+            stopAutopilot();
+            return;
+        }
+        if (!window.autopilot || typeof window.autopilot.check !== 'function') {
+            // No bridge (preview outside Electron): fall back to old behaviour.
+            sendRouteNow();
+            return;
+        }
+        // Validate the route inputs before spending time on system checks.
+        try {
+            buildRoutePayload();
+        } catch (err) {
+            showStatus(err.message, 'error');
+            return;
+        }
+        apToggleBtn.disabled = true;
+        apToggleBtn.textContent = 'Checking autopilot…';
+        try {
+            const result = await window.autopilot.check();
+            if (result && result.ok) {
+                hideCheckResults();
+                sendRouteNow();
+            } else {
+                apToggleBtn.disabled = false;
+                apToggleBtn.textContent = 'Start autopilot';
+                showCheckFailures((result && result.problems) || [{
+                    id: 'unknown',
+                    title: 'Autopilot check failed',
+                    detail: 'The check reported a problem but gave no details.',
+                    fix: 'Restart 24Flight Desktop and try again.',
+                }]);
+            }
+        } catch (err) {
+            apToggleBtn.disabled = false;
+            apToggleBtn.textContent = 'Start autopilot';
+            showCheckFailures([{
+                id: 'check-error',
+                title: 'Autopilot check could not run',
+                detail: String(err && err.message ? err.message : err),
+                fix: 'Restart 24Flight Desktop and try again. If it keeps failing, reinstall the app.',
+            }]);
+        }
+    }
+
     function handleAutopilotAck(message) {
         if (!message || typeof message !== 'object') return;
         if (message.status === 'error') {
+            setRunningUI(false);
             showStatus(`Autopilot error: ${message.error || 'unknown error'}`, 'error');
         } else if (message.status === 'started') {
+            setRunningUI(true);
+            hideCheckResults();
             showStatus('Autopilot started successfully.', 'success');
         } else {
             showStatus(`Autopilot acknowledged: ${message.status || 'received'}`, 'info');
@@ -282,10 +447,62 @@
 
     addWaypointBtn.addEventListener('click', addWaypointFromInputs);
     clearWaypointsBtn.addEventListener('click', clearWaypoints);
-    startAutopilotBtn.addEventListener('click', sendRoute);
+    if (apToggleBtn) apToggleBtn.addEventListener('click', handleToggle);
+    if (apOverrideBtn) {
+        apOverrideBtn.addEventListener('click', () => {
+            // Deliberate escape hatch: the check already told the user what
+            // is broken; starting anyway may mean it cannot steer.
+            showStatus('Overriding the failed check — starting autopilot anyway.', 'info');
+            sendRouteNow();
+        });
+    }
 
     if (window.autopilot && typeof window.autopilot.onAck === 'function') {
         window.autopilot.onAck(handleAutopilotAck);
+    }
+
+    if (window.autopilot && typeof window.autopilot.onState === 'function') {
+        window.autopilot.onState((state) => {
+            if (state && typeof state === 'object') setRunningUI(Boolean(state.engaged || state.isRunning));
+        });
+    }
+
+    if (window.autopilot && typeof window.autopilot.getState === 'function') {
+        window.autopilot.getState()
+            .then((state) => {
+                if (state && typeof state === 'object') setRunningUI(Boolean(state.engaged || state.isRunning));
+            })
+            .catch(() => { /* keep the default Start label */ });
+    }
+
+    function renderJavaStatus(st) {
+        if (!javaWorkerStatus) return;
+        if (!st) {
+            javaWorkerStatus.textContent = 'Input worker: unavailable in this preview.';
+            javaWorkerStatus.className = 'route-status info';
+            return;
+        }
+        if (st.ready) {
+            javaWorkerStatus.textContent = `Input worker ready (${st.backend || 'java'}).`;
+            javaWorkerStatus.className = 'route-status success';
+        } else if (st.error) {
+            javaWorkerStatus.textContent = `Input worker: ${st.error}`;
+            javaWorkerStatus.className = 'route-status error';
+        } else {
+            javaWorkerStatus.textContent = 'Input worker starting…';
+            javaWorkerStatus.className = 'route-status info';
+        }
+    }
+
+    if (window.autopilot && typeof window.autopilot.getJavaStatus === 'function') {
+        window.autopilot.getJavaStatus()
+            .then(renderJavaStatus)
+            .catch(() => renderJavaStatus(null));
+        if (typeof window.autopilot.onJavaStatus === 'function') {
+            window.autopilot.onJavaStatus(renderJavaStatus);
+        }
+    } else {
+        renderJavaStatus(null);
     }
 
     if (window.autopilot && typeof window.autopilot.onYokeUpdate === 'function') {
@@ -315,9 +532,3 @@
         showStatus('24data bridge is unavailable; dropdown may remain empty.', 'info');
     }
 })();
-
-const stopapBtn = document.getElementById('stop-autopilot');
-
-stopapBtn.addEventListener('click', () => {
-    window.autopilot.stop();
-});

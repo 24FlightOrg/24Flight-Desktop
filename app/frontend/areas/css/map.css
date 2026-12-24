@@ -1,541 +1,240 @@
-* {
-    margin: 0;
-    padding: 0;
-    box-sizing: border-box;
-}
+/* Live Map page: desktop 3D map (areas/map/) inside the app shell.
+ *
+ * The map stylesheet (areas/map/css/index.css) assumes a full-viewport web
+ * page with its own fixed 200px sidebar (#map/#three-map are
+ * position:fixed, sidebars offset by --main-sidebar-width, heights use
+ * 100vh). Inside the desktop shell the map must live only in the main
+ * region — below the titlebar, right of the app sidebar, above the status
+ * bar — so the rules below re-anchor those fixed elements to #mapContainer
+ * and neutralize the web-only offsets. This file is loaded after
+ * areas/map/css/index.css and is the place for desktop-shell adaptations. */
 
-html, body {
-    height: 100%;
-    width: 100%;
-    font-family: Segoe UI, Roboto, Arial, sans-serif;
-}
+html, body { height: 100%; }
 
-body {
-    display: flex;
-    flex-direction: column;
-    background: #333;
-}
-
-.notification-container {
-  position: fixed;
-  bottom: 20px;
-  right: 20px;
-  z-index: 3000;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  align-items: flex-end;
-}
-
-.notification {
-  background-color: #252526;
-  color: #cccccc;
-  border: 1px solid #444444;
-  border-radius: 6px;
-  padding: 12px 16px;
-  min-width: 250px;
-  max-width: 350px;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 10px;
-  animation: slideIn 0.3s ease-out, fadeOut 0.3s ease-in 4.7s forwards;
-}
-
-.notification-message {
-  font-size: 14px;
-}
-
-.notification-close {
-  background: none;
-  border: none;
-  color: #aaaaaa;
-  font-size: 18px;
-  cursor: pointer;
-  padding: 0;
-  line-height: 1;
-  transition: color 0.2s;
-}
-.notification-close:hover {
-  color: #ffffff;
-}
-
-body {
-  margin: 0;
-  font-family: sans-serif;
-  background: #111;
-  color: #eee;
-  display: flex;
-  flex-direction: column;
-  height: 100vh;
-}
-
-.leaflet-container {
-  background-color: #3c5a7e !important;
-}
-
-#main {
-  display: flex;
-  flex-grow: 1;
-  height: calc(100vh - 52px);
-  overflow: hidden;
-}
-
-#sidebar {
-  width: 320px;
-  background: #1a1a1a;
-  padding: 20px;
-  box-sizing: border-box;
-  overflow-y: auto;
-  display: flex;
-  flex-direction: column;
-  user-select: text;
-}
-#sidebar h2 {
-  margin-top: 0;
-  color: #0ff;
-  font-weight: bold;
-  font-size: 1.4rem;
-  letter-spacing: 1.5px;
-  margin-bottom: 15px;
-}
-
-#pasteInput {
-  width: 100%;
-  resize: vertical;
-  font-family: monospace;
-  font-size: 14px;
-  min-height: 100px;
-  margin-bottom: 10px;
-  padding: 8px;
-  border-radius: 4px;
-  border: none;
-  background: #222;
-  color: #eee;
-  box-sizing: border-box;
-}
-
-button,
-input,
-select,
-textarea {
-  width: 100%;
-  margin-bottom: 10px;
-  padding: 8px;
-  font-size: 14px;
-  border-radius: 4px;
-  border: none;
-  box-sizing: border-box;
-  background: #222;
-  color: #eee;
-  font-family: monospace;
-}
-
-button {
-  background: #0af;
-  color: white;
-  cursor: pointer;
-  font-weight: bold;
-  transition: background 0.3s ease;
-}
-button:hover {
-  background: #08c;
-}
-
-#flightForm {
-  display: flex;
-  flex-direction: column;
-  margin-bottom: 15px;
-}
-
-#stripLists {
-  flex-grow: 1;
-  overflow-y: auto;
-  margin-bottom: 15px;
-}
-#stripLists h3 {
-  margin-top: 0;
-  border-bottom: 1px solid #444;
-  padding-bottom: 5px;
-  color: #0ff;
-  font-weight: 600;
-  letter-spacing: 1.2px;
-  font-size: 1.1rem;
-}
-
-ul {
-  list-style: none;
-  padding-left: 10px;
-  margin-top: 5px;
-  margin-bottom: 15px;
-  max-height: 140px;
-  overflow-y: auto;
-  border: 1px solid #333;
-  border-radius: 5px;
-  background: #222;
-}
-
-li {
-  padding: 6px 4px;
-  border-bottom: 1px solid #444;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  font-family: monospace;
-  font-size: 13px;
-  color: #eee;
-}
-li:last-child {
-  border-bottom: none;
-}
-
-.edit-btn,
-.delete-btn {
-  cursor: pointer;
-  margin-left: 10px;
-  font-size: 12px;
-  user-select: none;
-  color: #0af;
-  text-decoration: underline;
-  white-space: nowrap;
-}
-
-.delete-btn {
-  color: #f44;
-}
+body { background: var(--bg); }
 
 #mapContainer {
-  flex-grow: 1;
-  position: relative;
-  border: 1px solid #333;
-  border-radius: 5px;
-  user-select: none;
-  overflow: hidden;
-  height: 100%;
-}
-#mapContainer button:first-child {
-  bottom: 60px;
+    position: relative;
+    flex: 1;
+    min-height: 0;
+    overflow: hidden;
+    background: #101a24;
 }
 
-#map {
-  height: 100%;
-  width: 100%;
+/* --- Re-anchor upstream fixed/full-viewport positioning to the shell --- */
+#map,
+#three-map {
+    position: absolute !important;
+    top: 0 !important;
+    left: 0 !important;
+    right: 0 !important;
+    bottom: 0 !important;
+    width: 100% !important;
+    height: 100% !important;
+    transform: none !important;
+}
+#map.sidebar-visible,
+#map.airport-sidebar-visible,
+#map.aircraft-sidebar-visible,
+#map.users-sidebar-visible {
+    left: 0 !important;
+    width: 100% !important;
+}
+#three-map canvas {
+    display: block !important;
+    width: 100% !important;
+    height: 100% !important;
 }
 
-.aircraft {
-  position: absolute;
-  cursor: grab;
-  display: flex;
-  gap: 6px;
-  align-items: center;
-  background: rgba(0, 0, 0, 0.7);
-  padding: 5px 8px;
-  border-radius: 5px;
-  user-select: none;
-  font-size: 12px;
-  font-family: monospace;
-  white-space: nowrap;
-  color: white;
+/* Upstream sidebars/panels are positioned against a 200px web sidebar and
+   100vh heights; keep them inside the map region instead. The original
+   flight sidebar is kept (same markup/content); containment rules below
+   re-anchor it inside #mapContainer so it never covers the app chrome. */
+.aircraft-sidebar,
+.users-sidebar,
+.airport-sidebar {
+    top: 0 !important;
+    height: 100% !important;
+    max-height: 100% !important;
 }
-.aircraft img {
-  width: 24px;
-  height: 24px;
-  pointer-events: none;
+.airport-sidebar {
+    left: 0 !important;
+}
+.main-sidebar { display: none !important; }
+
+/* Upstream support windows (notepad/nav/vnas/flightplan/ilsloc/comms) are
+   part of the web page chrome; hide them in the desktop embed. */
+.floating-window,
+#notepad-window,
+#nav-window,
+#vnas-window,
+#flightplan-window,
+#ilsloc-window,
+#comms-window { display: none !important; }
+
+/* --- Desktop shell chrome: keep Leaflet dark, keep pills readable --- */
+.leaflet-container { background-color: #2c4258 !important; font-family: var(--mono); }
+.leaflet-control-zoom { border: 1px solid var(--border-strong) !important; border-radius: 8px !important; overflow: hidden; box-shadow: 0 6px 18px rgba(0,0,0,0.4) !important; }
+.leaflet-control-zoom a { background: var(--panel-2) !important; color: var(--text) !important; border: none !important; }
+.leaflet-control-zoom a:hover { background: #2a2b33 !important; }
+
+.aircraft-label > div {
+    background: rgba(12, 13, 16, 0.78) !important;
+    border: 1px solid rgba(255, 255, 255, 0.22);
+    box-shadow: 0 3px 10px rgba(0, 0, 0, 0.45);
 }
 
-.aircraft-info div {
-  line-height: 1.2;
-}
-
-.yellow {
-  color: yellow;
-}
-
-.green {
-  color: limegreen;
-}
-
-.blue {
-  color: deepskyblue;
-}
-
-.pink {
-  color: hotpink;
-}
-
-.white {
-  color: white;
-}
-
-#mapContainer button,
-#mapContainer > button {
-  position: absolute;
-  bottom: 15px;
-  left: 15px;
-  z-index: 9999;
-  background: #0af;
-  color: white;
-  padding: 8px 12px;
-  border-radius: 4px;
-  width: auto;
-  max-width: 200px;
-  font-weight: bold;
-  border: none;
-  cursor: pointer;
-}
-
-#headingDisplay {
-  position: absolute;
-  top: 10px;
-  left: 50%;
-  transform: translateX(-50%);
-  background-color: rgba(0, 0, 0, 0.7);
-  color: white;
-  padding: 4px 8px;
-  border-radius: 4px;
-  font-family: monospace;
-  font-size: 14px;
-  pointer-events: none;
-  z-index: 1000;
-}
-
-#atisModal {
-  display: none;
-  position: fixed;
-  left: 50%;
-  top: 50%;
-  transform: translate(-50%, -50%);
-  background: #222;
-  color: white;
-  padding: 20px;
-  border-radius: 8px;
-  z-index: 10000;
-  width: 350px;
-  max-height: 90vh;
-  overflow-y: auto;
-  box-shadow: 0 0 20px rgba(0, 0, 0, 0.5);
-}
-#atisModal h3 {
-  margin-top: 0;
-}
-#atisModal textarea[readonly] {
-  background: #111;
-  resize: none;
-  color: #ccc;
-}
-#atisModal button {
-  margin-right: 10px;
-  background: #0af;
-  border: none;
-  color: white;
-  padding: 8px 12px;
-  border-radius: 4px;
-  cursor: pointer;
-  font-weight: bold;
-  transition: background 0.3s ease;
-}
-#atisModal button:hover {
-  background: #08c;
-}
-#atisModal button.close-btn {
-  background: #f44;
-}
-
-#atisModal input,
-#atisModal textarea {
-  width: 100%;
-  margin-bottom: 10px;
-  padding: 8px;
-  font-family: monospace;
-  font-size: 14px;
-  border-radius: 4px;
-  border: none;
-  background: #222;
-  color: #eee;
-  box-sizing: border-box;
-}
-
-.aircraft-sidebar {
-  position: fixed;
-  right: 0;
-  top: 0;
-  width: 360px;
-  height: 100vh;
-  background-color: #111;
-  color: #fff;
-  padding: 24px 18px 24px 18px;
-  box-shadow: -4px 0 24px rgba(0, 0, 0, 0.7);
-  font-family: "Segoe UI", sans-serif;
-  overflow-y: auto;
-  z-index: 1000;
-  transition: transform 0.3s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.2s;
-  transform: translateX(-100%);
-  opacity: 0;
-  pointer-events: none;
-  overflow-y: auto;
-}
-.aircraft-sidebar:not(.hidden) {
-  transform: translateX(0);
-  opacity: 1;
-  pointer-events: auto;
-}
-.aircraft-sidebar::-webkit-scrollbar {
-  width: 8px;
-  background: #222;
-}
-.aircraft-sidebar::-webkit-scrollbar-thumb {
-  background: #444;
-  border-radius: 8px;
-}
-
-#callsign {
-  font-size: 22px;
-  margin: 6px 0;
-  font-weight: bold;
-}
-
-#aircraft-type,
-#route-label {
-  font-size: 14px;
-  color: #bbb;
-  margin: 2px 0;
-}
-
+/* --- Corner info chip + toasts ---
+   The upstream page ships its own corner-info/clock/wind styling in
+   css/index.css; the rules below only refine placement above the shell
+   status bar and keep toasts clear of the map controls. */
 .corner-info {
-  position: absolute;
-  bottom: 20px;
-  right: 20px;
-  background-color: #1e1e1e;
-  color: white;
-  padding: 10px 14px;
-  border-radius: 6px;
-  font-family: "Share Tech", sans-serif;
-  font-size: 14px;
-  box-shadow: 0 0 8px rgba(0, 0, 0, 0.3);
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  z-index: 1200;
-  position: absolute;
-  bottom: 20px;
-  right: 20px;
-  background: rgba(105, 105, 105, 0.4);
-  backdrop-filter: blur(2px) saturate(180%);
-  box-shadow: 0 8px 32px rgba(31, 38, 135, 0.2), inset 0 4px 20px rgba(255, 255, 255, 0.3);
-  color: black;
-  padding: 10px 14px;
-  border: 1px solid rgba(105, 105, 105, 0.8);
-  border-radius: 1rem;
-  font-family: "Share Tech", sans-serif;
-  font-size: 14px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  z-index: 1200;
+    bottom: 14px;
+    right: 14px;
+    z-index: 1200;
+    background: rgba(20, 21, 25, 0.88);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-lg);
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+    backdrop-filter: blur(8px);
+    color: var(--text);
+    font-family: var(--mono);
+    pointer-events: none;
 }
-.corner-info img {
-  width: 16px;
-  height: 16px;
-  filter: brightness(0) invert(1);
-  margin-right: 6px;
-  vertical-align: middle;
-  width: 16px;
-  height: 16px;
-  filter: brightness(0) invert(1);
-  margin-right: 6px;
-  vertical-align: middle;
+.corner-info img { filter: brightness(0) invert(1); margin-right: 7px; vertical-align: -2px; }
+
+.notification-container {
+    position: absolute;
+    bottom: 118px;
+    right: 16px;
+    z-index: 3000;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    align-items: flex-end;
+    pointer-events: none;
 }
-.corner-info::after {
-  content: "";
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 100%;
-  background: rgba(105, 105, 105, 0.4);
-  border-radius: 1rem;
-  backdrop-filter: blur(1px);
-  box-shadow: inset -10px -8px 0px -11px rgb(255, 255, 255), inset 0px -9px 0px -8px rgb(255, 255, 255);
-  opacity: 0.6;
-  z-index: -1;
-  filter: blur(1px) brightness(115%);
+.notification {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    min-width: 260px;
+    max-width: 360px;
+    padding: 12px 14px;
+    border-radius: var(--radius);
+    background: var(--panel-2);
+    border: 1px solid var(--border-strong);
+    border-left: 3px solid var(--accent);
+    color: var(--text);
+    box-shadow: 0 12px 30px rgba(0, 0, 0, 0.5);
+    animation: notifIn 0.18s ease-out;
+    pointer-events: auto;
+}
+.notification-message { font-size: 13.5px; line-height: 1.4; }
+.notification-close {
+    background: transparent; border: none; padding: 2px 4px;
+    color: var(--text-3); font-size: 16px; line-height: 1; cursor: pointer;
+}
+.notification-close:hover { color: var(--text); }
+@keyframes notifIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+
+/* Fix/airport label helpers used by the upstream 2D renderer. */
+.fix-wrapper { position: relative; display: flex; flex-direction: column; align-items: center; pointer-events: none; }
+.fix-wrapper img { filter: drop-shadow(0 1px 3px rgba(0,0,0,0.5)); }
+.waypoint-black, .pink-label, .blue-label {
+    position: absolute;
+    left: 50%;
+    transform: translateX(-50%);
+    font-family: var(--mono);
+    font-size: 13px;
+    font-weight: 700;
+    white-space: nowrap;
+    text-shadow: 0 1px 4px rgba(255,255,255,0.65), 0 0 2px rgba(255,255,255,0.65);
+}
+.waypoint-black { top: -12px; color: #111; }
+.pink-label { top: -22px; color: #d400e0; }
+.blue-label { top: -22px; color: #0468d8; }
+.aircraft-icon { z-index: 1300 !important; }
+.aircraft-icon img { pointer-events: none; filter: drop-shadow(0 1px 4px rgba(0,0,0,0.55)); }
+.waypoint-icon { z-index: 1100 !important; }
+
+/* --- 3D chrome inside the shell ---
+   Upstream positions the 3D camera bar/search with position:fixed against
+   the viewport (top:16px, left:calc(var(--active-sidebar-right)+…)), which
+   paints them over the desktop titlebar (40px tall). The elements now live
+   inside #mapContainer (position:relative; overflow:hidden), so anchor
+   them absolutely to the map region itself: below the titlebar, clear of
+   the app sidebar, and clear of the flight sidebar when it opens. */
+#mapContainer .three-camera-modes {
+    position: absolute !important;
+    top: 10px !important;
+    right: 10px !important;
+    left: auto !important;
+    transform: none !important;
+    z-index: 1250 !important;
+}
+#mapContainer .three-flight-search {
+    position: absolute !important;
+    top: 10px !important;
+    left: 10px !important;
+    z-index: 1250 !important;
+}
+#mapContainer .map-mode-control {
+    position: absolute !important;
+    top: 10px !important;
+    right: 10px !important;
+}
+#mapContainer .map-2d-follow-btn {
+    position: absolute !important;
+    top: 10px !important;
+    right: 118px !important;
+}
+#mapContainer .three-right-pill {
+    position: absolute !important;
+    top: 52px !important;
+    right: 10px !important;
 }
 
-.clock-row,
-.wind-row {
-  display: flex;
-  align-items: center;
+/* --- 3D-only desktop map ---
+   Per product direction the desktop Live Map has no 2D Leaflet view and no
+   compass. The Leaflet container and 2D/3D buttons stay in the DOM (hidden)
+   because upstream index.js/three-map.js still initialise against them;
+   visually the user only ever sees the 3D terrain + flight sidebar. */
+#mapContainer #map,
+#mapContainer #map-mode-control,
+#mapContainer .map-2d-follow-btn,
+#mapContainer .three-compass {
+    display: none !important;
+    visibility: hidden !important;
 }
 
-.fix-wrapper {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  pointer-events: none;
-  z-index: 1100 !important;
-}
 
-.waypoint-black {
-  position: absolute;
-  top: -10px;
-  left: 50%;
-  transform: translateX(-50%);
-  font-family: "Share Tech", sans-serif;
-  font-size: 14px;
-  color: #000000;
-  white-space: nowrap;
-  font-weight: bold;
-  z-index: 1100 !important;
+/* --- Original flight sidebar, contained in the desktop shell ---
+   Same sidebar as the web map (#flight-sidebar markup/content unchanged),
+   but index.js moves it to <body> with position:fixed/100vh/z-99999 which
+   covered the desktop titlebar and status bar. Re-anchor it inside
+   #mapContainer (position:relative; overflow:hidden) instead: docked left,
+   full height of the map region only, below the 3D camera/search chrome. */
+#mapContainer #flight-sidebar {
+    position: absolute !important;
+    left: 0 !important;
+    top: 0 !important;
+    bottom: 0 !important;
+    width: 360px;
+    max-width: calc(100% - 20px);
+    height: auto !important;
+    max-height: none !important;
+    z-index: 1500 !important;
 }
-
-.pink-label {
-  position: absolute;
-  top: -20px;
-  left: 50%;
-  transform: translateX(-50%);
-  font-family: "Share Tech", sans-serif;
-  font-size: 14px;
-  color: #f700fd;
-  white-space: nowrap;
-  font-weight: bold;
-  z-index: 1100 !important;
+/* JS inline styles from index.js set left/top/height/z-index etc. on show;
+   neutralize the ones that would escape the map region. */
+#mapContainer #flight-sidebar.sidebar-tucked { transform: translateX(-360px) !important; }
+#mapContainer .sidebar-notch {
+    position: absolute !important;
+    left: 360px !important;
+    top: 50% !important;
+    transform: translateY(-50%) !important;
+    z-index: 1501 !important;
 }
-
-.blue-label {
-  position: absolute;
-  top: -20px;
-  left: 50%;
-  transform: translateX(-50%);
-  font-family: "Share Tech", sans-serif;
-  font-size: 14px;
-  color: #0481fa;
-  white-space: nowrap;
-  font-weight: bold;
-  z-index: 1100 !important;
-}
-
-.waypoint-icon {
-  z-index: 1100 !important;
-}
-
-.aircraft-icon {
-  position: absolute;
-  z-index: 1300 !important;
-}
-.aircraft-icon img {
-  pointer-events: none;
-  image-rendering: auto;
-  z-index: 1301 !important;
-  position: relative;
-}
-
-.waypoint-wrapper {
-  transform: none !important;
-}
-.waypoint-wrapper img {
-  width: 32px !important;
-  height: 32px !important;
-  transform: none !important;
-}
+#mapContainer .sidebar-notch.expanded { left: 360px !important; right: auto !important; }

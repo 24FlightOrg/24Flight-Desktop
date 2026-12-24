@@ -1,74 +1,77 @@
 async function init() {
-  const greetings = [
-    "Welcome back,",
-    "Hello,",
-    "Good to see you,",
-    "Hi there,",
-    "Greetings,",
-    "Salutations,",
-    "Howdy,",
-    "Ahoy,",
-    "Welcome,",
-    "Nice to see you,",
-    "Hey,",
-    "Welcome aboard,",
-    "Top of the morning,",
-    "Good day,",
-  ];
-  
   try {
     const greetingEl = document.getElementById('username-display');
 
     if (window.userData && typeof window.userData.globalname === 'function') {
       const globalname = await window.userData.globalname();
-      if (globalname) {
-        greetingEl.textContent = globalname;
-      } else {
-        greetingEl.textContent = 'Unknown';
-      }
-    } else {
-      greetingEl.textContent = 'Unknown';
+      greetingEl.textContent = globalname || 'Unknown';
     }
 
-    if (window.userData && window.userData.appVersion) {
+    if (window.userData && typeof window.userData.appVersion === 'function') {
       const ver = await window.userData.appVersion();
       const verEl = document.querySelector('.status-value[data-type="version"]');
-      if (verEl) verEl.textContent = 'v' + ver;
+      if (verEl && ver) verEl.textContent = 'v' + ver;
     }
 
     const connectionStatusEl = document.querySelector('.status-value[data-type="connection"]');
     const dataStreamEl = document.querySelector('.status-value[data-type="datastream"]');
     const activeFlightsEl = document.querySelector('.status-value[data-type="flights"]');
 
-    const updateStatus = (el, status, text, addClass, removeClass) => {
+    const STATUS_CLASSES = ['online', 'offline', 'active', 'inactive', 'connecting', 'nointernet'];
+
+    function setStatus(el, state, text) {
       if (!el) return;
-      el.textContent = text;
-      if (addClass) el.classList.add(addClass);
-      if (removeClass) el.classList.remove(removeClass);
-    };
+      el.classList.remove(...STATUS_CLASSES);
+      if (state) el.classList.add(state);
+      const textEl = el.querySelector('.status-text') || el;
+      textEl.textContent = text;
+    }
+
+    let netOnline = true;
+
+    function renderStatus(wsStatus) {
+      if (!netOnline) {
+        setStatus(connectionStatusEl, 'nointernet', 'No internet');
+        setStatus(dataStreamEl, 'nointernet', 'No internet');
+        return;
+      }
+      if (wsStatus === 'online') {
+        setStatus(connectionStatusEl, 'online', 'Online');
+        setStatus(dataStreamEl, 'active', 'Active');
+      } else if (wsStatus === 'connecting') {
+        setStatus(connectionStatusEl, 'connecting', 'Reconnecting…');
+        setStatus(dataStreamEl, 'connecting', 'Reconnecting…');
+      } else {
+        setStatus(connectionStatusEl, 'offline', 'Offline');
+        setStatus(dataStreamEl, 'inactive', 'Inactive');
+      }
+    }
+
+    function applyStatus(wsStatus) {
+      renderStatus(wsStatus);
+    }
+
+    if (window.netStatus && typeof window.netStatus.getStatus === 'function') {
+      try {
+        const initial = await window.netStatus.getStatus();
+        netOnline = !initial || initial.status !== 'offline';
+      } catch (e) { /* ignore */ }
+      window.netStatus.onUpdate((data) => {
+        if (!data) return;
+        netOnline = data.status !== 'offline';
+        renderStatus(data.ws);
+      });
+    }
 
     if (window['24data']) {
       try {
-        const initStatus = await window['24data'].getStatus();
-        if (initStatus === 'online') {
-          updateStatus(connectionStatusEl, 'online', 'Online', 'online', 'offline');
-          updateStatus(dataStreamEl, 'active', 'Active', 'active', 'inactive');
-        } else {
-          updateStatus(connectionStatusEl, 'offline', 'Offline', 'offline', 'online');
-          updateStatus(dataStreamEl, 'inactive', 'Inactive', 'inactive', 'active');
-        }
+        applyStatus(await window['24data'].getStatus());
       } catch (err) {
         console.warn('Failed to get initial WS status:', err);
       }
 
       window['24data'].onUpdate((data) => {
-        if (data.status === 'online') {
-          updateStatus(connectionStatusEl, 'online', 'Online', 'online', 'offline');
-          updateStatus(dataStreamEl, 'active', 'Active', 'active', 'inactive');
-        } else {
-          updateStatus(connectionStatusEl, 'offline', 'Offline', 'offline', 'online');
-          updateStatus(dataStreamEl, 'inactive', 'Inactive', 'inactive', 'active');
-        }
+        if (data && data.status) applyStatus(data.status);
       });
 
       window['24data'].onMessage((data) => {
@@ -77,15 +80,15 @@ async function init() {
           if (msg.type === 'acft' && msg.payload) {
             const count = Object.keys(msg.payload).length;
             if (activeFlightsEl) activeFlightsEl.textContent = count;
+            if (window.appStatus) window.appStatus.setFlights(count);
           }
         } catch (e) {
-          // ignore
+          // ignore malformed frames
         }
       });
     } else {
       console.warn('24data API not available');
     }
-
   } catch (err) {
     console.warn('Dashboard init error:', err);
     const greetingEl = document.getElementById('username-display');

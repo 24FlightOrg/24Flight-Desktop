@@ -4,37 +4,679 @@
 <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>24Flight - Map</title>
+    <title>24Flight - Live Map</title>
+    <!--
+      Live Map: standalone desktop 3D map (this repo only — no upstream sync,
+      no runtime fetch from the web project). Code lives in areas/map/
+      (js/three-map.js, js/index.js, js/data.js, css/index.css).
+      Data comes from the Electron main process via window['24data']
+      (areas/js/24pilot-bridge.js) instead of a page-owned WebSocket.
+      Edit these files directly — they are the desktop map's own source.
+    -->
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <link rel="stylesheet" href="/css/app.css" />
     <link rel="stylesheet" href="/topbar/topbar.css" />
     <link rel="stylesheet" href="css/map.css" />
+    <link rel="stylesheet" href="/areas/map/css/index.css" />
 </head>
 
 <body>
     <div class="top-bar" id="top-bar"></div>
 
-    <div id="mapContainer">
-      <div id="map">
-      </div>
-      <div class="corner-info">
-        <div class="clock-row">
-          <img src="https://24flight.org/unified/icons/corner-info/clock.png" alt="Clock"> <span id="utc-time">--:--:-- UTC</span>
+    <div id="app-content">
+        <div id="mapContainer">
+
+		
+		
+		
+		<div id="map"></div>
+		<div id="map-mode-control" class="map-mode-control" hidden style="display:none">
+			<button id="map-2d-button" class="map-mode-button" type="button" aria-pressed="false">2D</button>
+			<button id="map-3d-button" class="map-mode-button active" type="button" aria-pressed="true">3D</button>
+		</div>
+		<div id="three-map" aria-label="3D PTFS terrain view"></div>
+		<div id="flight-sidebar" class="flight-sidebar hidden" aria-hidden="true">
+			<!-- TOP INFO: Callsign, Aircraft, Variant (FR24 dark header) -->
+			<div class="fs-top-info">
+				<div class="fs-header-main">
+					<div class="fs-header-left">
+						<div class="fs-info-value" id="fs-callsign">----</div>
+						<span class="fs-header-pill" id="fs-aircraft">----</span>
+					</div>
+					<button id="fs-share-btn" class="fs-share-btn" type="button" title="Copy shareable link to this flight" aria-label="Copy shareable flight link">
+						<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+							<circle cx="18" cy="5" r="3"></circle>
+							<circle cx="6" cy="12" r="3"></circle>
+							<circle cx="18" cy="19" r="3"></circle>
+							<line x1="8.59" y1="13.51" x2="15.42" y2="17.49"></line>
+							<line x1="15.41" y1="6.51" x2="8.59" y2="10.49"></line>
+						</svg>
+						<span>Share</span>
+					</button>
+				</div>
+				<div class="fs-info-value fs-header-sub" id="fs-variant">N/A</div>
+			</div>
+			<!-- AIRCRAFT IMAGE -->
+			<div class="fs-image">
+				<div class="aircraft-image-container">
+					<img class="aircraft-image" src="/unified/images/plane/vulcanlong.png" alt="Aircraft">
+					<div class="arrow left" style="visibility:hidden;">&#8249;</div>
+					<div class="arrow right" style="visibility:hidden;">&#8250;</div>
+					<div class="image-overlay-bar">
+						<span class="credits-label"></span>
+						<span class="likes-display"></span>
+					</div>
+				</div>
+			</div>
+			<!-- NAVIGATION SECTION (FR24 route block) -->
+			<div class="fs-nav-section">
+				<div class="fs-route-row">
+					<div class="fs-airport-icao" id="fs-dep-icao">----</div>
+					<div class="fs-route-plane" aria-hidden="true">✈</div>
+					<div class="fs-airport-icao" id="fs-arr-icao">----</div>
+				</div>
+				<div class="fs-times-grid">
+					<div class="fs-time-cell">
+						<span class="fs-time-label">DEPARTED</span>
+						<span class="fs-gate-info" id="fs-gate-info">GATE -, --:-- UTC</span>
+					</div>
+					<div class="fs-time-cell right">
+						<span class="fs-time-label">ESTIMATED</span>
+						<span class="fs-eta-info" id="fs-eta-info">ETA --:-- UTC</span>
+					</div>
+				</div>
+				<!-- Progress Bar -->
+				<div class="fs-progress-container">
+					<div class="fs-progress-bar">
+						<div class="fs-progress-fill" id="fs-progress-fill" style="width: 0%;"></div>
+						<div class="fs-progress-icon">✈</div>
+					</div>
+				</div>
+				<!-- Distance, Elapsed, Percent, Phase -->
+				<div class="fs-stats-row">
+					<div class="fs-stat-box" id="fs-distance-covered">-- nm</div>
+					<div class="fs-stat-box" id="fs-time-elapsed">--:--</div>
+					<div class="fs-progress-percent" id="fs-progress-percent">--%</div>
+					<div class="fs-phase-box" id="fs-phase">Phase of Flight</div>
+				</div>
+			</div>
+			<!-- COLLAPSIBLE SECTIONS -->
+			<!-- AIRCRAFT SECTION (RED) -->
+			<div class="fs-collapsible">
+				<div class="fs-collapsible-header fs-red" data-target="fs-aircraft-body">
+					<span>AIRCRAFT</span>
+					<span class="fs-collapse-arrow">▼</span>
+				</div>
+				<div class="fs-collapsible-body" id="fs-aircraft-body">
+					<div class="fs-info-line">
+						<span class="fs-lbl">AIRCRAFT:</span>
+						<span class="fs-val" id="fs-aircraft-full">----</span>
+					</div>
+					<div class="fs-info-line">
+						<span class="fs-lbl">PILOT:</span>
+						<span class="fs-val" id="fs-pilot">----</span>
+					</div>
+					<div class="fs-info-line">
+						<span class="fs-lbl">SQUAWK:</span>
+						<span class="fs-val" id="fs-squawk">----</span>
+					</div>
+					<div class="fs-info-line">
+						<span class="fs-lbl">RANGE:</span>
+						<span class="fs-val" id="fs-range">----</span>
+					</div>
+					<div class="fs-info-line">
+						<span class="fs-lbl">WEIGHT CATEGORY:</span>
+						<span class="fs-val" id="fs-weight-cat"></span>
+					</div>
+					<div class="fs-info-line">
+						<span class="fs-lbl">WAKE TURBULENCE CATEGORY:</span>
+						<span class="fs-val" id="fs-wake-cat"></span>
+					</div>
+					<div class="fs-info-line">
+						<span class="fs-lbl">NAVIGATION EQUIPMENT:</span>
+						<span class="fs-val" id="fs-nav-equip"></span>
+					</div>
+					<div class="fs-info-line">
+						<span class="fs-lbl">TRANSPONDER MODE:</span>
+						<span class="fs-val" id="fs-xpndr"></span>
+					</div>
+					<div class="fs-info-line">
+						<span class="fs-lbl">AIRCRAFT PERFORMANCE CATEGORY:</span>
+						<span class="fs-val" id="fs-perf-cat"></span>
+					</div>
+				</div>
+			</div>
+			<!-- LOCATION SECTION (YELLOW) -->
+			<div class="fs-collapsible">
+				<div class="fs-collapsible-header fs-yellow" data-target="fs-location-body">
+					<span>LOCATION</span>
+					<span class="fs-collapse-arrow">▼</span>
+				</div>
+				<div class="fs-collapsible-body" id="fs-location-body">
+					<div class="fs-info-line">
+						<span class="fs-lbl">ALTITUDE</span>
+						<span class="fs-val" id="fs-altitude">----</span>
+					</div>
+					<div class="fs-info-line">
+						<span class="fs-lbl">VERTICAL SPEED</span>
+						<span class="fs-val" id="fs-vs">----</span>
+					</div>
+					<div class="fs-info-line">
+						<span class="fs-lbl">HEADING</span>
+						<span class="fs-val" id="fs-heading">----</span>
+					</div>
+					<div class="fs-info-line">
+						<span class="fs-lbl">COORDINATES</span>
+						<span class="fs-val" id="fs-coords">----</span>
+					</div>
+				</div>
+			</div>
+			<!-- FLIGHTPLAN SECTION (BLUE) -->
+			<div class="fs-collapsible">
+				<div class="fs-collapsible-header fs-blue" data-target="fs-flightplan-body">
+					<span>FLIGHTPLAN</span>
+					<span class="fs-collapse-arrow">▼</span>
+				</div>
+				<div class="fs-collapsible-body" id="fs-flightplan-body">
+					<div class="fs-info-line">
+						<span class="fs-lbl">DISCORD USER:</span>
+						<span class="fs-val" id="fs-discord-user">----</span>
+					</div>
+					<div class="fs-info-line">
+						<span class="fs-lbl">ROBLOX USER:</span>
+						<span class="fs-val" id="fs-roblox-user">----</span>
+					</div>
+					<div class="fs-info-line">
+						<span class="fs-lbl">CALLSIGN:</span>
+						<span class="fs-val" id="fs-fpl-callsign">----</span>
+					</div>
+					<div class="fs-info-line">
+						<span class="fs-lbl">INGAME CALLSIGN:</span>
+						<span class="fs-val" id="fs-ingame-callsign">----</span>
+					</div>
+					<div class="fs-info-line">
+						<span class="fs-lbl">AIRCRAFT:</span>
+						<span class="fs-val" id="fs-fpl-aircraft">----</span>
+					</div>
+					<div class="fs-info-line">
+						<span class="fs-lbl">FLIGHT RULES:</span>
+						<span class="fs-val" id="fs-flight-rules">----</span>
+					</div>
+					<div class="fs-info-line">
+						<span class="fs-lbl">DEPARTING:</span>
+						<span class="fs-val" id="fs-fpl-dep">----</span>
+					</div>
+					<div class="fs-info-line">
+						<span class="fs-lbl">ARRIVING:</span>
+						<span class="fs-val" id="fs-fpl-arr">----</span>
+					</div>
+					<div class="fs-info-line">
+						<span class="fs-lbl">ROUTE:</span>
+						<span class="fs-val" id="fs-fpl-route">----</span>
+					</div>
+					<div class="fs-info-line">
+						<span class="fs-lbl">FLIGHT LEVEL:</span>
+						<span class="fs-val" id="fs-fpl-fl">----</span>
+					</div>
+				</div>
+			</div>
+		</div>
+		
+		<button id="sidebar-notch" class="sidebar-notch" type="button" title="Toggle flight sidebar" aria-label="Toggle flight sidebar" hidden>
+			<span class="sidebar-notch-arrow">></span>
+		</button>
+		<div id="aircraft-sidebar" class="aircraft-sidebar hidden">
+			<div class="aircraft-sidebar-header">
+				<button id="close-aircraft-sidebar" class="close-btn">×</button>
+				<h2>Aircraft List</h2>
+				<div class="aircraft-count">
+					<span id="aircraft-count">0 aircraft</span>
+				</div>
+			</div>
+			<div class="aircraft-list" id="aircraft-list">
+				<!-- Ground Aircraft Section -->
+				<div class="aircraft-section">
+					<div class="section-header">
+						<h3>Ground</h3>
+						<span class="section-count" id="ground-count">0</span>
+					</div>
+					<div class="section-aircraft" id="ground-aircraft">
+						<!-- Ground aircraft will be generated here -->
+					</div>
+				</div>
+				<!-- Air Aircraft Section -->
+				<div class="aircraft-section">
+					<div class="section-header">
+						<h3>Air</h3>
+						<span class="section-count" id="air-count">0</span>
+					</div>
+					<div class="section-aircraft" id="air-aircraft">
+						<!-- Airborne aircraft will be generated here -->
+					</div>
+				</div>
+			</div>
+		</div>
+		<div id="users-sidebar" class="users-sidebar hidden">
+			<div class="users-sidebar-header">
+				<button id="close-users-sidebar" class="close-btn">×</button>
+				<h2>Aircraft Online</h2>
+				<div class="users-count">
+					<span id="users-count">0 aircraft</span>
+				</div>
+			</div>
+			<div class="users-list" id="users-list">
+				<!-- Ground Aircraft Section -->
+				<div class="users-section">
+					<div class="section-header">
+						<h3>On Ground</h3>
+						<span class="section-count" id="ground-pilots-count">0</span>
+					</div>
+					<div class="section-users" id="ground-pilots-list">
+						<!-- Ground pilots will be generated here -->
+					</div>
+				</div>
+				<!-- Airborne Aircraft Section -->
+				<div class="users-section">
+					<div class="section-header">
+						<h3>Airborne</h3>
+						<span class="section-count" id="airborne-pilots-count">0</span>
+					</div>
+					<div class="section-users" id="airborne-pilots-list">
+						<!-- Airborne pilots will be generated here -->
+					</div>
+				</div>
+			</div>
+		</div>
+		<div id="airport-sidebar" class="airport-sidebar hidden">
+			<div class="airport-sidebar-header">
+				<h2 id="airport-name">Airport Name</h2>
+				<span id="airport-code" class="airport-sidebar-code">ICAO</span>
+			</div>
+			<div class="airport-sidebar-section">
+				<div>
+					<strong>ATIS:</strong>
+				</div>
+				<div id="airport-atis">N/A</div>
+				<div class="atis-editor">
+					<strong>Editor:</strong>
+					<span id="atis-editor-placeholder">(insert atis editor here)</span>
+				</div>
+			</div>
+			<div class="airport-sidebar-section">
+				<div>
+					<strong>Frequencies:</strong>
+				</div>
+				<div id="airport-frequencies">No published frequencies</div>
+			</div>
+			<div class="airport-sidebar-section">
+				<div>
+					<strong>Active Controllers:</strong>
+				</div>
+				<div id="airport-controllers">No controllers online</div>
+			</div>
+			<div class="airport-sidebar-section">
+				<div>
+					<strong>Departures:</strong>
+					<span id="airport-departures">0</span>
+				</div>
+				<div>
+					<strong>Arrivals:</strong>
+					<span id="airport-arrivals">0</span>
+				</div>
+			</div>
+		</div>
+		<div class="corner-info">
+			<div class="clock-row">
+				<img src="/unified/icons/corner-info/clock.png" alt="Clock">
+				<span id="utc-time">--:--:-- UTC</span>
+			</div>
+			<div class="wind-row">
+				<img src="/unified/icons/corner-info/wind.png" alt="Wind">
+				<span id="wind-info">---° @ --kts</span>
+			</div>
+		</div>
+		<div id="plate-container" style="position: relative; width: 100%; height: 100%;"></div>
+		<div id="notepad-window" class="floating-window hidden">
+			<div id="notepad-header">
+				<span>Notepad</span>
+				<div class="header-buttons">
+					<!-- Format dropdown in header -->
+					<div id="notepad-format-dropdown" class="notepad-format-dropdown">
+						<button id="notepad-formats-btn" class="notepad-formats-button" title="Format">▾</button>
+						<div id="notepad-formats-panel" class="notepad-formats-panel hidden" role="menu" aria-labelledby="notepad-formats-btn">
+							<div class="notepad-format-item" data-format="Blank">Blank</div>
+							<div class="notepad-format-item" data-format="CRAFT">CRAFT</div>
+						</div>
+					</div>
+					<button id="popout-notepad" title="Open in full view">↗</button>
+					<button id="close-notepad" title="Close">×</button>
+				</div>
+			</div>
+			<div id="notepad-content">
+				<div id="textbox" class="textbox" contenteditable="true" aria-label="Notepad editor" placeholder="Type your notes here..."></div>
+				<!-- Dedicated CRAFT form container (outside the contenteditable area) -->
+				<div id="craft-form-container" class="craft-form-container hidden" aria-hidden="true"></div>
+			</div>
+			<div class="resize-handle top-left"></div>
+			<div class="resize-handle top-right"></div>
+			<div class="resize-handle bottom-left"></div>
+			<div class="resize-handle bottom-right"></div>
+			<div class="resize-handle top"></div>
+			<div class="resize-handle bottom"></div>
+			<div class="resize-handle left"></div>
+			<div class="resize-handle right"></div>
+		</div>
+		<div id="vnas-window" class="floating-window hidden">
+			<div id="vnas-header">
+				<span>VNAS</span>
+				<div class="header-buttons">
+					<button id="popout-vnas" title="Open in full view">↗</button>
+					<button id="close-vnas" title="Close">×</button>
+				</div>
+			</div>
+			<div id="vnas-content">
+				<textarea id="vnas-textbox" placeholder="Type your VNAS notes here..."></textarea>
+			</div>
+			<div class="resize-handle top-left"></div>
+			<div class="resize-handle top-right"></div>
+			<div class="resize-handle bottom-left"></div>
+			<div class="resize-handle bottom-right"></div>
+			<div class="resize-handle top"></div>
+			<div class="resize-handle bottom"></div>
+			<div class="resize-handle left"></div>
+			<div class="resize-handle right"></div>
+		</div>
+		<div id="flightplan-window" class="floating-window hidden">
+			<div id="flightplan-header">
+				<span>Flight Plan</span>
+				<div class="header-buttons">
+					<button id="popout-flightplan" title="Open in full view">↗</button>
+					<button id="close-flightplan" title="Close">×</button>
+				</div>
+			</div>
+			<div id="flightplan-content">
+				<!-- Content will be dynamically generated by FlightPlanManager -->
+			</div>
+			<div class="resize-handle top-left"></div>
+			<div class="resize-handle top-right"></div>
+			<div class="resize-handle bottom-left"></div>
+			<div class="resize-handle bottom-right"></div>
+			<div class="resize-handle top"></div>
+			<div class="resize-handle bottom"></div>
+			<div class="resize-handle left"></div>
+			<div class="resize-handle right"></div>
+		</div>
+		<!-- Nav tool window (minimal empty copy of Flight Plan window) -->
+		<div id="nav-window" class="floating-window hidden">
+			<div id="nav-header">
+				<span>Nav</span>
+				<div class="header-buttons">
+					<button id="popout-nav" title="Open in full view">↗</button>
+					<button id="close-nav" title="Close">×</button>
+				</div>
+			</div>
+			<div id="nav-content">
+				<div class="nav-tabs">
+					<div class="nav-tab-buttons">
+						<button class="nav-tab-btn nav-tab-active" data-tab="route">Route</button>
+						<button class="nav-tab-btn" data-tab="charts">Charts</button>
+					</div>
+					<div class="nav-tab-contents">
+						<div class="nav-tab-content" id="nav-tab-route">
+							<div class="nav-placeholder">Route content placeholder</div>
+						</div>
+						<div class="nav-tab-content hidden" id="nav-tab-charts">
+							<div class="nav-placeholder">Charts content placeholder</div>
+						</div>
+					</div>
+				</div>
+			</div>
+			
+			<div class="resize-handle top-left"></div>
+			<div class="resize-handle top-right"></div>
+			<div class="resize-handle bottom-left"></div>
+			<div class="resize-handle bottom-right"></div>
+			<div class="resize-handle top"></div>
+			<div class="resize-handle bottom"></div>
+			<div class="resize-handle left"></div>
+			<div class="resize-handle right"></div>
+		</div>
+		<div id="ilsloc-window" class="floating-window hidden">
+			<div id="ilsloc-header">
+				<span>ILS/LOC Guidance</span>
+				<div class="header-buttons">
+					<button id="popout-ilsloc" title="Open in full view">↗</button>
+					<button id="close-ilsloc" title="Close">×</button>
+				</div>
+			</div>
+			<div id="ilsloc-content">
+				<!-- Content will be dynamically generated by ILSLOCManager -->
+			</div>
+			<div class="resize-handle top-left"></div>
+			<div class="resize-handle top-right"></div>
+			<div class="resize-handle bottom-left"></div>
+			<div class="resize-handle bottom-right"></div>
+			<div class="resize-handle top"></div>
+			<div class="resize-handle bottom"></div>
+			<div class="resize-handle left"></div>
+			<div class="resize-handle right"></div>
+		</div>
+		<!-- Comms tool window (styled like nav window) -->
+		<div id="comms-window" class="floating-window hidden">
+			<div id="comms-header">
+				<span>Comms</span>
+				<div class="header-buttons">
+					<button id="popout-comms" title="Open in full view">↗</button>
+					<button id="close-comms" title="Close">×</button>
+				</div>
+			</div>
+			<div id="comms-content">
+				<!-- Comms tool window (placeholder, styled like nav) -->
+			</div>
+			<div class="resize-handle top-left"></div>
+			<div class="resize-handle top-right"></div>
+			<div class="resize-handle bottom-left"></div>
+			<div class="resize-handle bottom-right"></div>
+			<div class="resize-handle top"></div>
+			<div class="resize-handle bottom"></div>
+			<div class="resize-handle left"></div>
+			<div class="resize-handle right"></div>
+		</div>
+		<div id="notification-container" class="notification-container"></div>
+		<div id="changelogModal" class="modal">
+			<div class="modal-content">
+				<h3>📜 What's New</h3>
+				<h2 id="version"></h2>
+				<p> Found a Bug? <a id="discordLink" target="_blank">Join the Discord!</a>
+				</p>
+				<p> ☕ Support us by <a id="donateLink" target="_blank">donating!</a>
+				</p>
+				<h4>Changelog</h4>
+				<ul id="notes"></ul>
+				<button id="closeChangelog">Got it ✅</button>
+			</div>
+		</div>
+
+		<div id="three-map-coordinates" class="three-map-coordinates" aria-live="polite" hidden>API X: -- | API Y: --</div>
+		<!-- Flight Search Bar (Top Left of remaining map space, visible in 2D & 3D) -->
+		<div id="three-flight-search" class="three-flight-search" role="search" aria-label="Search active and recorded flights">
+				<div class="three-search-input-wrap">
+					<svg class="three-search-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+						<circle cx="11" cy="11" r="8"></circle>
+						<line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+					</svg>
+					<input id="three-search-input" class="three-search-input" type="text" placeholder="Search live or recorded flights..." autocomplete="off" spellcheck="false" aria-label="Search flights">
+					<button id="three-search-clear" class="three-search-clear" type="button" title="Clear search" aria-label="Clear search" hidden>×</button>
+				</div>
+				<div id="three-search-results" class="three-search-results" role="listbox" hidden></div>
+			</div>
+			<!-- Recorded Flight Replay Panel (shown ONLY for recorded non-live flights, works in 2D & 3D) -->
+			<div id="three-replay-panel" class="three-replay-panel" role="dialog" aria-label="Recorded flight replay" hidden>
+				<div class="three-replay-head">
+					<div class="three-replay-title-wrap">
+						<span class="three-search-badge rec">REC</span>
+						<strong id="three-replay-callsign">--</strong>
+						<span id="three-replay-type" class="three-replay-type"></span>
+					</div>
+					<div class="three-replay-head-actions">
+						<button id="three-replay-share" class="three-replay-share-btn" type="button" title="Copy shareable link to this recorded flight" aria-label="Copy shareable recorded flight link">
+							<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+								<circle cx="18" cy="5" r="3"></circle>
+								<circle cx="6" cy="12" r="3"></circle>
+								<circle cx="18" cy="19" r="3"></circle>
+								<line x1="8.59" y1="13.51" x2="15.42" y2="17.49"></line>
+								<line x1="15.41" y1="6.51" x2="8.59" y2="10.49"></line>
+							</svg>
+							<span>Share</span>
+						</button>
+						<button id="three-replay-close" class="three-panel-close" type="button" title="Close replay &amp; clear path" aria-label="Close replay">×</button>
+					</div>
+				</div>
+				<div id="three-replay-route" class="three-replay-route">--</div>
+				<div class="three-replay-telemetry">
+					<div class="three-replay-stat"><span>TIME</span><strong id="three-replay-time">--:--:--</strong></div>
+					<div class="three-replay-stat"><span>ALT</span><strong id="three-replay-alt">--</strong></div>
+					<div class="three-replay-stat"><span>SPD</span><strong id="three-replay-spd">--</strong></div>
+					<div class="three-replay-stat"><span>HDG</span><strong id="three-replay-hdg">--</strong></div>
+				</div>
+				<div class="three-replay-timeline">
+					<input id="three-replay-scrubber" class="three-panel-range" type="range" min="0" max="1000" value="0" step="1" aria-label="Replay timeline">
+					<div class="three-replay-times">
+						<span id="three-replay-elapsed">00:00</span>
+						<span id="three-replay-duration">00:00</span>
+					</div>
+				</div>
+				<div class="three-replay-controls">
+					<button id="three-replay-restart" class="three-replay-btn" type="button" title="Restart">⏮</button>
+					<button id="three-replay-back" class="three-replay-btn" type="button" title="Back 15s">−15s</button>
+					<button id="three-replay-play" class="three-replay-btn primary" type="button" title="Play / Pause">▶ Play</button>
+					<button id="three-replay-fwd" class="three-replay-btn" type="button" title="Forward 15s">+15s</button>
+					<select id="three-replay-speed" class="three-replay-speed" aria-label="Playback speed" title="Playback speed">
+						<option value="0.5">0.5×</option>
+						<option value="1" selected>1×</option>
+						<option value="2">2×</option>
+						<option value="4">4×</option>
+						<option value="10">10×</option>
+						<option value="25">25×</option>
+					</select>
+				</div>
+				<div class="three-replay-options">
+					<label class="three-toggle-row"><input type="checkbox" id="three-replay-surrounding" checked><span>Airspace traffic <small id="three-replay-surrounding-count">(0)</small></span></label>
+					<label class="three-toggle-row"><input type="checkbox" id="three-replay-fullpath" checked><span>Show full flight path</span></label>
+					<label class="three-toggle-row"><input type="checkbox" id="three-replay-follow"><span>Follow aircraft</span></label>
+				</div>
+			</div>
+			<!-- 3D Camera Mode Bar (Top Center of remaining map space) -->
+			<div id="three-camera-modes" class="three-camera-modes" role="group" aria-label="3D camera mode" hidden>
+				<button type="button" class="three-cam-btn" data-cam-mode="orbit" disabled>Orbit</button>
+				<button type="button" class="three-cam-btn" data-cam-mode="chase" disabled>Chase</button>
+				<button type="button" class="three-cam-btn" data-cam-mode="cockpit" disabled>Cockpit</button>
+				<button type="button" class="three-cam-btn" data-cam-mode="top">Top</button>
+				<button type="button" class="three-cam-btn active" data-cam-mode="free">Free</button>
+			</div>
+			<!-- 3D Right Vertical Utility Pill (Home Reset + Layers + Vertical FOV Slider) -->
+			<div id="three-right-pill" class="three-right-pill" aria-label="3D camera tools" hidden>
+				<button id="three-home-btn" class="three-pill-btn" type="button" title="Reset camera to world (R)">
+					<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+						<path d="M3 10.5L12 3l9 7.5"></path>
+						<path d="M5 9.5V20h14V9.5"></path>
+					</svg>
+				</button>
+				<button id="three-layers-btn" class="three-pill-btn" type="button" title="3D layers & settings (L)" aria-expanded="false" aria-controls="three-layers-panel">
+					<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+						<polygon points="12 2 2 7 12 12 22 7 12 2"></polygon>
+						<polyline points="2 17 12 22 22 17"></polyline>
+						<polyline points="2 12 12 17 22 12"></polyline>
+					</svg>
+				</button>
+				<div class="three-pill-divider"></div>
+				<div class="three-fov-wrap" title="Field of View">
+					<span class="three-fov-label">FOV</span>
+					<div class="three-fov-slider-box">
+						<input id="three-fov-slider" type="range" min="25" max="95" value="48" step="1" aria-label="Field of View">
+					</div>
+					<span id="three-fov-value" class="three-fov-value">48°</span>
+				</div>
+			</div>
+			<!-- 3D Layers & Atmosphere Panel -->
+			<div id="three-layers-panel" class="three-layers-panel" role="dialog" aria-label="3D map layers and settings" hidden>
+				<div class="three-panel-header">
+					<span>3D Layers &amp; View</span>
+					<button id="three-layers-close" class="three-panel-close" type="button" aria-label="Close layers panel">×</button>
+				</div>
+				<div class="three-panel-section">
+					<div class="three-panel-label">Overlays</div>
+					<label class="three-toggle-row"><input type="checkbox" id="three-opt-airports" checked><span>Airports &amp; beacons</span></label>
+					<label class="three-toggle-row"><input type="checkbox" id="three-opt-waypoints" checked><span>Waypoints / fixes</span></label>
+					<label class="three-toggle-row"><input type="checkbox" id="three-opt-labels" checked><span>Aircraft labels</span></label>
+					<label class="three-toggle-row"><input type="checkbox" id="three-opt-vectors" checked><span>Heading vectors</span></label>
+					<label class="three-toggle-row"><input type="checkbox" id="three-opt-trails"><span>Live trails (all aircraft)</span></label>
+				</div>
+				<div class="three-panel-section">
+					<div class="three-panel-label">Jump to airport</div>
+					<select id="three-airport-jump" class="three-panel-select" aria-label="Jump camera to airport">
+						<option value="">Select airport...</option>
+					</select>
+				</div>
+				<div class="three-panel-hints">
+					<span><kbd>WASD</kbd> Pan</span>
+					<span><kbd>Q</kbd><kbd>E</kbd> Rotate</span>
+					<span><kbd>R</kbd> Reset</span>
+					<span><kbd>1</kbd>-<kbd>5</kbd> Cam</span>
+					<span><kbd>L</kbd> Panel</span>
+				</div>
+			</div>
+			<!-- 3D HUD Status Bar (Bottom Left) -->
+			<div id="three-hud" class="three-hud" aria-live="polite" hidden>
+				<span id="three-hud-traffic">ACFT: 0 (0 AIR / 0 GND)</span>
+				<span class="three-hud-sep">·</span>
+				<span id="three-hud-cam">FREE</span>
+				<span class="three-hud-sep">·</span>
+				<span id="three-hud-coords">X: -- | Y: --</span>
+			</div>
+			<!-- 3D Hover Tooltip -->
+			<div id="three-tooltip" class="three-tooltip" hidden></div>
+		<div class="main-sidebar">
+			<div class="sidebar-tabs"></div>
+		</div>
+
         </div>
-        <div class="wind-row">
-          <img src="https://24flight.org/unified/icons/corner-info/wind.png" alt="Wind"> <span id="wind-info">---° @ --kts</span>
-        </div>
-      </div>
     </div>
 
-    <script>
+    
+		
+
+<script>
         window.topBarSettings = {
-            title: "24Flight - Map",
+            title: "24Flight - Live Map",
+            navActive: "map"
         };
     </script>
     <script src="/topbar/topbar.js"></script>
-    <script src="../js/data.js"></script>
-    <script src="js/map.js"></script>
+    <!-- Electron bridge stub: presents a WebSocket-shaped `ws` backed by
+         window['24data'] so the vendored upstream map runs unmodified. -->
+    <script src="js/24pilot-bridge.js"></script>
+    <script src="/unified/plugins/Leaflet.ContinuousZoom.js"></script>
+    <script src="/areas/map/js/data.js"></script>
+    <script src="/areas/map/js/index.js"></script>
+    <script src="https://unpkg.com/three@0.160.0/build/three.min.js"></script>
+        <script>
+        // Desktop Live Map is 3D-only: no 2D Leaflet map, no compass.
+        // three-map.js needs #map / #map-2d-button / #map-3d-button in the DOM
+        // to initialise, so those elements stay (hidden via CSS) but we force
+        // 3D mode as soon as the API is ready and keep the 2D view hidden.
+        (function force3D() {
+            if (typeof window.setThreeMapMode === 'function') {
+                window.setThreeMapMode(true);
+                var m = document.getElementById('map');
+                if (m) m.classList.add('map-2d-hidden');
+                return;
+            }
+            setTimeout(force3D, 50);
+        })();
+    </script>
+    <script src="/areas/map/js/three-map.js"></script>
 </body>
 
 </html>

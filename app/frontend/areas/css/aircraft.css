@@ -1,117 +1,79 @@
-:root {
-    --bg-color: #1a1a1a;
-    --card-bg: #252526;
-    --text-primary: #ffffff;
-    --text-secondary: #aaaaaa;
-    --border-color: #3e3e42;
-    --accent-color: #007acc;
-    --font-family: 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
-}
+/* Aircraft detail popup window (opened from the Live Map). */
 
-body {
-    margin: 0;
-    padding: 0;
-    background-color: var(--bg-color);
-    color: var(--text-primary);
-    font-family: var(--font-family);
-    overflow: hidden;
-    /* Main window scroll handled by .page-wrap usually, or specific container */
-}
+.aircraft-scroll { padding: 18px; height: 100%; overflow-y: auto; }
 
-/* Ensure top-bar spacing if not handled by global styles */
-.top-bar+.content {
-    margin-top: 60px;
-}
-
-#aircraft-info {
-    padding: 24px;
-    max-width: 600px;
-    margin: 80px auto 0;
-    /* Center and push down below topbar */
-    display: flex;
-    flex-direction: column;
-    gap: 16px;
-    animation: fadeIn 0.3s ease-in-out;
-}
-
-.aircraft-card {
-    background-color: var(--card-bg);
-    border: 1px solid var(--border-color);
-    border-radius: 8px;
-    padding: 20px;
-    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
-}
+.aircraft-card { padding: 20px; }
 
 .status-header {
     display: flex;
     align-items: center;
     justify-content: space-between;
+    padding-bottom: 14px;
     margin-bottom: 16px;
-    padding-bottom: 12px;
-    border-bottom: 1px solid var(--border-color);
+    border-bottom: 1px solid var(--border);
 }
-
 .status-label {
-    font-size: 0.9rem;
-    color: var(--text-secondary);
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
     text-transform: uppercase;
-    letter-spacing: 1px;
-    font-weight: 600;
+    color: var(--text-3);
 }
-
 #status {
-    font-size: 0.9rem;
-    color: var(--accent-color);
-    font-weight: bold;
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text-2);
 }
+#status .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--text-3); }
+#status.live { color: var(--success); }
+#status.live .dot { background: var(--success); box-shadow: 0 0 7px rgba(61, 220, 132, 0.6); }
+#status.error { color: #ff9a9a; }
+#status.error .dot { background: var(--danger); }
+
+.callsign-block {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    margin-bottom: 18px;
+}
+.data-label {
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--text-3);
+}
+.callsign-value {
+    font-size: 27px;
+    font-weight: 700;
+    letter-spacing: 0.01em;
+    color: #fff;
+    line-height: 1.15;
+    overflow-wrap: anywhere;
+}
+.player-value { color: var(--text-2); font-size: 13.5px; }
 
 .data-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
-    gap: 16px;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
 }
-
 .data-item {
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    gap: 5px;
+    background: var(--inset);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 11px 13px;
+    min-width: 0;
 }
-
-.data-label {
-    font-size: 0.8rem;
-    color: var(--text-secondary);
-}
-
 .data-value {
-    font-size: 1.1rem;
-    font-weight: 500;
-    color: var(--text-primary);
-    background: rgba(255, 255, 255, 0.05);
-    padding: 8px 12px;
-    border-radius: 4px;
-    border-left: 3px solid var(--accent-color);
-    min-height: 24px;
-    /* avoid jump if empty */
-    display: flex;
-    align-items: center;
-}
-
-/* Specific styling for Call Sign to make it pop */
-.data-item.callsign .data-value {
-    font-size: 1.4rem;
-    font-weight: 700;
-    color: var(--accent-color);
-    border-left-color: #fff;
-}
-
-@keyframes fadeIn {
-    from {
-        opacity: 0;
-        transform: translateY(10px);
-    }
-
-    to {
-        opacity: 1;
-        transform: translateY(0);
-    }
+    font-size: 15px;
+    font-weight: 600;
+    color: var(--text);
+    overflow-wrap: anywhere;
 }

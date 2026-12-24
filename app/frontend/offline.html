@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>24Flight — No internet</title>
+    <link rel="stylesheet" href="/css/app.css" />
+    <link rel="stylesheet" href="/topbar/topbar.css" />
+    <style>
+        .offline-wrap {
+            height: 100%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 32px;
+        }
+        .offline-card {
+            width: 420px;
+            max-width: 100%;
+            text-align: center;
+            padding: 36px 32px 30px;
+        }
+        .offline-icon {
+            width: 62px; height: 62px;
+            margin: 0 auto 18px;
+            border-radius: 50%;
+            background: rgba(255, 179, 64, 0.12);
+            border: 1px solid rgba(255, 179, 64, 0.4);
+            color: var(--warning);
+            display: flex; align-items: center; justify-content: center;
+        }
+        .offline-icon svg { width: 30px; height: 30px; }
+        .offline-card h1 { font-size: 22px; font-weight: 700; margin-bottom: 9px; }
+        .offline-card p { color: var(--text-2); font-size: 14px; line-height: 1.6; margin-bottom: 22px; }
+        #retry-btn { padding: 10px 22px; font-size: 14px; }
+        .offline-note { color: var(--text-3); font-size: 12.5px; margin-top: 16px; }
+    </style>
+</head>
+
+<body>
+    <div class="top-bar" id="top-bar"></div>
+
+    <div id="app-content">
+        <div class="offline-wrap">
+            <div class="card offline-card">
+                <div class="offline-icon">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="1" y1="1" x2="23" y2="23"/><path d="M16.72 11.06A10.94 10.94 0 0 1 19 12.55"/><path d="M5 12.55a10.94 10.94 0 0 1 5.17-2.39"/><path d="M10.71 5.05A16 16 0 0 1 22.58 9"/><path d="M1.42 9a15.91 15.91 0 0 1 4.7-2.88"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><line x1="12" y1="20" x2="12.01" y2="20"/></svg>
+                </div>
+                <h1>No internet connection</h1>
+                <p>24Flight can’t reach the network right now. Connect to the internet and this screen will continue on its own — no need to restart the app.</p>
+                <button id="retry-btn" class="btn-primary" type="button">Retry now</button>
+                <p class="offline-note">Checking again automatically every few seconds.</p>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // The main process navigates away from this page as soon as the
+        // connection returns (saved-token revalidation or a fresh sign-in),
+        // so this script mainly feeds the Retry button and status bar.
+        const retryBtn = document.getElementById('retry-btn');
+        retryBtn.addEventListener('click', async () => {
+            if (retryBtn.disabled) return;
+            retryBtn.disabled = true;
+            const original = retryBtn.textContent;
+            retryBtn.textContent = 'Checking…';
+            try {
+                if (window.netStatus && typeof window.netStatus.retry === 'function') {
+                    await window.netStatus.retry();
+                }
+            } catch (err) {
+                // stay on this page; auto-recheck continues in main
+            }
+            retryBtn.disabled = false;
+            retryBtn.textContent = original;
+        });
+    </script>
+
+    <script>
+        window.topBarSettings = {
+            title: "24Flight — No internet",
+            hideNav: true,
+            hideSidebar: true
+        };
+    </script>
+    <script src="/topbar/topbar.js"></script>
+
+</body>
+
+</html>

@@ -5,64 +5,69 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>24Flight - Overlay</title>
+    <link rel="stylesheet" href="/css/app.css" />
     <link rel="stylesheet" href="/topbar/topbar.css" />
-    <link rel="stylesheet" href="css/area.css" />
     <link rel="stylesheet" href="css/overlay.css" />
 </head>
 
 <body>
     <div class="top-bar" id="top-bar"></div>
 
-    <div class="content">
-        <div class="overlay-container">
-            <div>
-                <h1>In-Game Window Overlay</h1>
-                <p>Attach a transparent flight HUD and map overlay onto any game or simulator window.</p>
-            </div>
+    <div id="app-content">
+        <div class="page-scroll overlay-scroll">
+            <header class="page-head">
+                <h1>Game Overlay</h1>
+                <p class="subtitle">Attach a transparent flight HUD and mini-map onto any game or simulator window.</p>
+            </header>
 
-            <div class="field-group">
-                <label for="window-title-select">Select Running Window</label>
-                <div style="display: flex; gap: 8px;">
-                    <select id="window-title-select" class="input-control">
-                        <option value="">Detecting running windows...</option>
+            <div class="overlay-container card">
+                <div class="field-group">
+                    <label for="window-title-select">Running window</label>
+                    <div class="window-row">
+                        <select id="window-title-select" class="input-control">
+                            <option value="">Detecting running windows…</option>
+                        </select>
+                        <button type="button" id="btn-refresh-windows" class="chip-btn">Refresh</button>
+                    </div>
+                </div>
+
+                <div class="field-group">
+                    <label for="window-title">Target window title</label>
+                    <input type="text" id="window-title" class="input-control" placeholder="e.g. Roblox" value="Roblox" />
+                    <div class="preset-chips">
+                        <button type="button" class="chip-btn" data-target="Roblox">Roblox</button>
+                    </div>
+                </div>
+
+                <div class="field-group">
+                    <label for="callsign-select">Aircraft callsign (optional)</label>
+                    <select id="callsign-select" class="input-control">
+                        <option value="">All / automatic</option>
                     </select>
-                    <button type="button" id="btn-refresh-windows" class="chip-btn"
-                        style="white-space: nowrap; border-radius: 6px; padding: 0 12px;">Refresh</button>
                 </div>
-            </div>
 
-            <div class="field-group">
-                <label for="window-title">Target Window Title / Search String</label>
-                <input type="text" id="window-title" class="input-control" placeholder="e.g. Roblox" value="Roblox" />
-                <div class="preset-chips">
-                    <button type="button" class="chip-btn" data-target="Roblox">Roblox</button>
+                <div class="status-card">
+                    <div class="status-indicator">
+                        <div class="status-dot inactive" id="status-dot"></div>
+                        <span id="status-text">Overlay inactive</span>
+                    </div>
+                    <span class="status-hint">Toggle in-game with <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>O</kbd></span>
                 </div>
-            </div>
 
-            <div class="field-group">
-                <label for="callsign-select">Aircraft Callsign (Optional)</label>
-                <select id="callsign-select" class="input-control">
-                    <option value="">All / Automatic</option>
-                </select>
-            </div>
-
-            <div class="status-card">
-                <div class="status-indicator">
-                    <div class="status-dot inactive" id="status-dot"></div>
-                    <span id="status-text">Overlay Inactive</span>
+                <div class="action-buttons">
+                    <button type="button" id="btn-start-overlay" class="btn-primary">Start overlay</button>
+                    <button type="button" id="btn-stop-overlay" class="btn-danger" disabled>Stop overlay</button>
                 </div>
-            </div>
 
-            <div class="action-buttons">
-                <button type="button" id="btn-start-overlay" class="btn-primary">Start Overlay</button>
-                <button type="button" id="btn-stop-overlay" class="btn-secondary" disabled>Stop Overlay</button>
+                <p class="overlay-note">The overlay can be started once per app session. Restart 24Flight to use it again after stopping.</p>
             </div>
         </div>
     </div>
 
     <script>
         window.topBarSettings = {
-            title: "24Flight - Overlay",
+            title: "24Flight - Game Overlay",
+            navActive: "overlay"
         };
     </script>
     <script src="/topbar/topbar.js"></script>

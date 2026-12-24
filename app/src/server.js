@@ -1,18 +1,19 @@
-import { app, BrowserWindow, Menu, ipcMain, safeStorage, globalShortcut } from 'electron';
+import { app, BrowserWindow, Menu, ipcMain, net, safeStorage, globalShortcut, session, shell, WebContentsView } from 'electron';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import fs from 'fs';
+import crypto from 'crypto';
 import { exec } from 'child_process';
 import { promisify } from 'util';
 const execAsync = promisify(exec);
 import express from "express";
-import { initWS, sendWS, getWSStatus, latestWorldState, setOverlayWindow } from './ws/24data.js';
+import { initWS, sendWS, getWSStatus, latestWorldState, setOverlayWindow, reconnectWS } from './ws/24data.js';
 
 import { OverlayController, OVERLAY_WINDOW_OPTS } from 'electron-overlay-window'
 
 import discordrpcimport from './ipc/discord.cjs'
 const { setupRPC, getStartTimestamp, setStartTimestamp } = discordrpcimport;
-import { initAutopilot, startAutopilotPayload, updateAutopilotPayload, getAutopilotStatus, stopAutopilotPayload, setCurrentWaypoints, setCurrentAircraftState } from './ipc/index.js'
+import { initAutopilot, startAutopilotPayload, updateAutopilotPayload, getAutopilotStatus, stopAutopilotPayload, setCurrentWaypoints, setCurrentAircraftState, getJavaWorkerStatus, initJavaWorker, checkAutopilotReadiness, getAutopilotState, setupInputPermissions } from './ipc/index.js'
 import updaterimport from 'electron-updater';
 const { autoUpdater } = updaterimport;
 
@@ -20,7 +21,12 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 let win = null;
+let authView = null;
+let authSessionConfigured = false;
+let finishPendingLogin = null;
+let pendingLoginPromise = null;
 let user_session_token;
+let isLoggedIn = false;
 const aircraftWindows = new Map();
 let rpc = setupRPC();
 
@@ -35,21 +41,239 @@ server.listen(SERVER_PORT, () => {
   console.log("Local Express server running on http://localhost:" + SERVER_PORT);
 });
 
+// ---- Internet connectivity -------------------------------------------------
+// The reachable check is the ground truth (net.isOnline() can lag and misses
+// some cases); the 'online'/'offline' app events just prompt a recheck.
+const NETWORK_RECHECK_MS = 5000;
+let networkOnline = null;
+let networkRecheckTimer = null;
+let networkFlipResolve = null;
+let networkFlipPromise = null;
+
+function getNetStatus() {
+  return networkOnline === null ? 'unknown' : networkOnline ? 'online' : 'offline';
+}
+
+async function probeInternet() {
+  // Quick, cache-busting request to the same host the app depends on. Any
+  // HTTP response at all (even an error status) means the network path works.
+  try {
+    const res = await net.fetch(`${WEB_BASE_URL}/`, { method: 'GET', redirect: 'manual' });
+    if (res) return true;
+  } catch { /* fall through */ }
+  return net.isOnline();
+}
+
+let networkProbeInFlight = null;
+
+function refreshNetworkStatus() {
+  if (networkProbeInFlight) return networkProbeInFlight;
+  networkProbeInFlight = (async () => {
+    const was = networkOnline;
+    const now = await probeInternet();
+    networkOnline = now;
+    if (was !== now) {
+      console.log(`[network] ${now ? 'online' : 'offline'}`);
+      broadcastNetStatus();
+      if (now) onNetworkBack();
+    }
+    if (networkFlipResolve) {
+      const resolve = networkFlipResolve;
+      networkFlipResolve = null;
+      networkFlipPromise = null;
+      resolve(now);
+    }
+    return now;
+  })().finally(() => { networkProbeInFlight = null; });
+  return networkProbeInFlight;
+}
+
+function waitForNetwork() {
+  if (networkOnline) return Promise.resolve(true);
+  if (!networkFlipPromise) {
+    networkFlipPromise = new Promise((resolve) => { networkFlipResolve = resolve; });
+  }
+  return networkFlipPromise;
+}
+
+function broadcastNetStatus() {
+  const payload = { status: getNetStatus(), ws: getWSStatus() };
+  for (const w of BrowserWindow.getAllWindows()) {
+    if (!w.isDestroyed()) {
+      try { w.webContents.send('net-update', payload); } catch { /* ignore */ }
+    }
+  }
+}
+
+function onNetworkBack() {
+  // The very first network probe runs before the main window exists (it
+  // only establishes the initial online/offline state, which whenReady()
+  // then acts on itself). Starting sign-in here with no window would
+  // poison the single-flight login promise — see startClerkLogin().
+  if (!win || win.isDestroyed()) return;
+  // Reconnect the live data socket right away instead of waiting for the
+  // next retry tick, resume a paused sign-in, and re-check a saved token
+  // that could not be validated while offline.
+  reconnectWS();
+  if (win && !win.isDestroyed()) initWS(win);
+  if (pendingLoginPromise && finishPendingLogin) {
+    // A login attempt that died offline: retry it once we're back.
+    const finish = finishPendingLogin;
+    finish(new Error('offline:retry'));
+    pendingLoginPromise = null;
+    finishPendingLogin = null;
+    startClerkLogin().catch((err) => {
+      if (!String(err?.message || '').includes('offline')) {
+        console.error('Reconnect Clerk login failed:', err?.message || err);
+      }
+    });
+  } else if (!isLoggedIn && user_session_token) {
+    validateToken(user_session_token).then((ok) => {
+      if (ok) {
+        isLoggedIn = true;
+        win?.loadURL(`http://localhost:${SERVER_PORT}/index.html`);
+      }
+    }).catch(() => {});
+  } else if (!isLoggedIn) {
+    // Offline launch with no saved login: continue into sign-in now that
+    // the network is back.
+    startClerkLogin().catch((err) => {
+      if (!String(err?.message || '').includes('offline')) {
+        console.error('Post-offline Clerk login failed:', err?.message || err);
+      }
+    });
+  }
+}
+
 const TOKEN_FILE = path.join(app.getPath('userData'), 'auth-token.json');
+const WEB_BASE_URL = (process.env.FLIGHT_BASE_URL || 'https://24flight.org').replace(/\/+$/, '');
+
+function getDesktopSessionPartition() {
+  return 'persist:24flight-desktop-auth';
+}
+
+// Discord/Cloudflare return {"code":40333} ("internal network error") when an
+// Electron User-Agent (`... Chrome/x Electron/y ...`) hits discord.com.
+// Presenting a plain Chrome UA (matched to the bundled Chromium) avoids it.
+function getChromeLikeUserAgent() {
+  const chromeVersion = (process.versions.chrome || '140.0.7339.41').split('.');
+  const reduced = [chromeVersion[0] || '140', '0', '0', '0'].join('.');
+  const platform =
+    process.platform === 'darwin'
+      ? 'Macintosh; Intel Mac OS X 10_15_7'
+      : process.platform === 'linux'
+        ? 'X11; Linux x86_64'
+        : 'Windows NT 10.0; Win64; x64';
+  return `Mozilla/5.0 (${platform}) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${reduced} Safari/537.36`;
+}
+
+function configureDesktopAuthSession() {
+  if (authSessionConfigured) return;
+  authSessionConfigured = true;
+  try {
+    const ses = session.fromPartition(getDesktopSessionPartition());
+    const chromeUserAgent = getChromeLikeUserAgent();
+    ses.setUserAgent(chromeUserAgent);
+    const chromeMajor = (process.versions.chrome || '140').split('.')[0];
+    ses.webRequest.onBeforeSendHeaders((details, callback) => {
+      details.requestHeaders['User-Agent'] = chromeUserAgent;
+      details.requestHeaders['sec-ch-ua'] = `"Chromium";v="${chromeMajor}", "Google Chrome";v="${chromeMajor}", "Not.A/Brand";v="99"`;
+      details.requestHeaders['sec-ch-ua-mobile'] = '?0';
+      details.requestHeaders['sec-ch-ua-platform'] = process.platform === 'darwin' ? '"macOS"' : process.platform === 'linux' ? '"Linux"' : '"Windows"';
+      callback({ requestHeaders: details.requestHeaders });
+    });
+  } catch (err) {
+    console.warn('Failed to configure desktop auth session user-agent:', err);
+  }
+}
+
+// Height of the app titlebar (.top-bar in frontend/topbar/topbar.css,
+// --titlebar-h). The Clerk view sits below it so the title, drag region, and
+// minimize/maximize/close buttons stay visible and clickable during sign-in.
+const TOP_BAR_HEIGHT = 40;
+
+function layoutAuthView() {
+  if (!win || win.isDestroyed() || !authView) return;
+  const { width, height } = win.getContentBounds();
+  authView.webContents.setZoomFactor(1);
+  authView.setBounds({
+    x: 0,
+    y: TOP_BAR_HEIGHT,
+    width,
+    height: Math.max(0, height - TOP_BAR_HEIGHT),
+  });
+}
+
+function destroyAuthView() {
+  if (!authView) return;
+  try {
+    if (win && !win.isDestroyed()) {
+      win.contentView.removeChildView(authView);
+    }
+  } catch {
+    // ignore
+  }
+  try {
+    authView.webContents.close();
+  } catch {
+    // ignore
+  }
+  authView = null;
+}
+
+function loadLocalLoginPage() {
+  if (!win || win.isDestroyed()) return;
+  win.loadURL(`http://localhost:${SERVER_PORT}/login.html`);
+}
+
+function normalizeLoginError(err) {
+  const message = err?.message ? String(err.message) : String(err || 'Sign-in failed. Please try again.');
+  if (message.startsWith('offline')) {
+    return new Error('offline: no internet connection');
+  }
+  if (message.includes('closed by user') || message.includes('cancel')) {
+    return new Error('Sign-in cancelled.');
+  }
+  return err instanceof Error ? err : new Error(message);
+}
 
 async function validateToken(token) {
+  if (networkOnline === false) return null; // unknown — never treat offline as "invalid"
   try {
-    const response = await fetch('https://24flight.org/oauth/@me', {
+    const response = await fetch(`${WEB_BASE_URL}/oauth/@me`, {
       method: 'GET',
       headers: {
         'Content-Type': 'application/json',
-        'Authorization': `Bearer ${token}`
+        'Authorization': `Bearer ${token}`,
+        signal: AbortSignal.timeout(8000),
       }
     });
     return response.ok;
   } catch (err) {
     console.error('error validating token:', err);
-    return false;
+    return null; // network error — unknown, distinct from a definite rejection
+  }
+}
+
+async function fetchDesktopUser(pathname) {
+  if (!user_session_token) return null;
+  try {
+    const response = await fetch(`${WEB_BASE_URL}/oauth/@me`, {
+      method: 'GET',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${user_session_token}`,
+        signal: AbortSignal.timeout(8000),
+      }
+    });
+    if (!response.ok) return null;
+    const data = await response.json();
+    if (pathname === '/username') return data.username || null;
+    if (pathname === '/globalname') return data.global_name || data.username || null;
+    return data;
+  } catch (err) {
+    console.error(`Error fetching ${pathname}:`, err);
+    return null;
   }
 }
 
@@ -131,18 +355,36 @@ function setupAutoUpdater() {
     });
   });
 
-  autoUpdater.checkForUpdatesAndNotify();
+  autoUpdater.checkForUpdatesAndNotify().catch(() => {});
 
   setInterval(() => {
-    autoUpdater.checkForUpdatesAndNotify();
+    if (networkOnline === false) return;
+    autoUpdater.checkForUpdatesAndNotify().catch(() => {});
   }, 7200000);
 }
 
-app.disableHardwareAcceleration();
+// Hardware acceleration stays ON: the upstream 24Pilot 3D map (WebGL) is
+// unusably choppy on software rendering ("GPU stall due to ReadPixels").
+// The overlay window relies on transparency, not on disabled HW accel, so
+// this doesn't affect it; if a future GPU driver misbehaves, opt out with
+// FLIGHT_DISABLE_HW_ACCEL=1.
+if (process.env.FLIGHT_DISABLE_HW_ACCEL === '1') app.disableHardwareAcceleration();
 
 app.whenReady().then(async () => {
+  isLoggedIn = false;
+
+  // Rewrite the app-wide UA fallback before any BrowserWindow is created so
+  // Discord/Clerk requests never send the `Electron/x.y.z` token.
+  app.userAgentFallback = getChromeLikeUserAgent();
+
+  // Establish internet state before deciding anything. A quick probe (not a
+  // full validation) keeps an offline launch instant.
+  await refreshNetworkStatus();
   setupAutoUpdater();
-  let isLoggedIn = false;
+  networkRecheckTimer = setInterval(() => { refreshNetworkStatus(); }, NETWORK_RECHECK_MS);
+  app.on('online', () => { refreshNetworkStatus(); });
+  app.on('offline', () => { refreshNetworkStatus(); });
+
   const storedToken = getStoredToken();
 
   if (storedToken) {
@@ -152,6 +394,12 @@ app.whenReady().then(async () => {
       user_session_token = storedToken;
       isLoggedIn = true;
       console.log('token found and checked to be valid');
+    } else if (networkOnline === false) {
+      // Offline: keep the saved token. The app shows the "no internet" page
+      // and onNetworkBack() re-validates automatically once we're back.
+      user_session_token = storedToken;
+      isLoggedIn = false;
+      console.log('offline — keeping saved token for later validation');
     } else {
       console.log('token invalidated, deleting');
       deleteStoredToken();
@@ -170,25 +418,35 @@ app.whenReady().then(async () => {
     toggleOverlayInteractivity();
   });
 
-  let windowHeight = 600;
-  let windowWidth = 800;
+  let windowHeight = 680;
+  let windowWidth = 960;
   let filePath;
 
-  if (isLoggedIn) {
+  if (networkOnline === false) {
+    // No internet at launch: show the dedicated offline page instead of a
+    // sign-in screen that can only fail. It auto-continues when the network
+    // returns (see onNetworkBack / finishClerkLogin navigation below).
+    filePath = `http://localhost:${SERVER_PORT}/offline.html`
+    windowHeight = 680;
+    windowWidth = 960;
+  } else if (isLoggedIn) {
     filePath = `http://localhost:${SERVER_PORT}/index.html`
-    windowHeight = 650;
-    windowWidth = 1000;
+    windowHeight = 820;
+    windowWidth = 1280;
   } else {
     filePath = `http://localhost:${SERVER_PORT}/login.html`
-    windowHeight = 600;
-    windowWidth = 800;
+    windowHeight = 680;
+    windowWidth = 960;
   }
 
   win = new BrowserWindow({
     width: windowWidth,
     height: windowHeight,
+    minWidth: 760,
+    minHeight: 520,
     icon: path.join(process.cwd(), 'build/icons/png/1024x1024.png'),
     frame: false,
+    backgroundColor: '#101114',
     webPreferences: {
       devTools: false,
       nodeIntegration: false,
@@ -196,6 +454,10 @@ app.whenReady().then(async () => {
       preload: path.join(__dirname, 'preload.js')
     }
   });
+
+  // Keep the in-app Clerk view below the top bar and sized to the window.
+  win.on('resize', () => layoutAuthView());
+  win.on('restore', () => layoutAuthView());
 
   win.setTitle('');
   win.on('closed', () => {
@@ -206,6 +468,16 @@ app.whenReady().then(async () => {
 
   win.loadURL(filePath);
   Menu.setApplicationMenu(null);
+
+  // Not signed in: go straight to Clerk inside the app (no local
+  // "Continue with Discord" gate page). The local login page only
+  // reappears if sign-in is cancelled or fails, as a retry screen.
+  // Offline starts skip this — the offline page waits, then continues.
+  if (!isLoggedIn && networkOnline !== false) {
+    startClerkLogin().catch((err) => {
+      console.error('Initial Clerk login failed:', err?.message || err);
+    });
+  }
 });
 
 ipcMain.handle('window-minimize', (event) => {
@@ -241,45 +513,144 @@ ipcMain.handle('window-close', (event) => {
   }
 });
 
-ipcMain.handle('open-login', async () => {
-  return new Promise((resolve, reject) => {
-    if (!win) return reject(new Error('Main window not available'));
+function showOfflinePage() {
+  if (!win || win.isDestroyed()) return;
+  win.loadURL(`http://localhost:${SERVER_PORT}/offline.html`);
+}
 
-    const oauthWindow = new BrowserWindow({
-      width: win.getBounds().width - 100,
-      height: win.getBounds().height - 100,
-      parent: win,
-      modal: true,
-      show: true,
-      frame: false,
+function startClerkLogin() {
+  // Never open a remote sign-in view we know cannot load.
+  if (networkOnline === false) {
+    return Promise.reject(new Error('offline: no internet connection'));
+  }
+  // No window yet (e.g. a network recheck fired during startup, before
+  // whenReady() created it): reject WITHOUT caching the attempt in
+  // pendingLoginPromise. Caching a dead promise here made every later
+  // sign-in click replay "Main window not available" forever.
+  if (!win || win.isDestroyed()) {
+    return Promise.reject(new Error('Main window not available'));
+  }
+  // Single-flight: if a Clerk sign-in is already in progress (e.g. the
+  // startup auto-login raced the fallback page's auto-retry), hand back the
+  // same promise instead of cancelling the in-flight attempt — cancelling
+  // reloads login.html, which retriggers the retry and loops forever.
+  if (pendingLoginPromise) return pendingLoginPromise;
+
+  pendingLoginPromise = new Promise((resolve, reject) => {
+    if (!win || win.isDestroyed()) return reject(new Error('Main window not available'));
+
+    configureDesktopAuthSession();
+
+    authView = new WebContentsView({
       webPreferences: {
+        partition: getDesktopSessionPartition(),
         nodeIntegration: false,
         contextIsolation: true,
-        devTools: false
-      }
+        devTools: false,
+      },
+    });
+    try {
+      authView.webContents.setUserAgent(getChromeLikeUserAgent());
+    } catch {
+      // ignore
+    }
+
+    win.contentView.addChildView(authView);
+    layoutAuthView();
+
+    // One-time nonce: only accept a callback token that matches this login attempt.
+    const expectedState = crypto.randomBytes(16).toString('hex');
+    const loginUrl = `${WEB_BASE_URL}/oauth/login?state=${encodeURIComponent(expectedState)}`;
+    authView.webContents.loadURL(loginUrl).catch(() => {
+      // The remote sign-in page couldn't load (almost always: no internet).
+      // Show the dedicated offline page instead of a blank error view; the
+      // retry loop in onNetworkBack resumes sign-in once we're back.
+      if (!finished) finishWithError(new Error('offline: no internet connection'));
     });
 
-    const loginUrl = 'https://24flight.org/oauth/login';
-    oauthWindow.loadURL(loginUrl);
-
     let finished = false;
+    let timeout = null;
+
+    const onResize = () => layoutAuthView();
+    win.on('resize', onResize);
+    win.on('restore', onResize);
+
+    const cleanup = (loadLoginPage) => {
+      win.off('resize', onResize);
+      win.off('restore', onResize);
+      if (timeout) clearTimeout(timeout);
+      timeout = null;
+      finishPendingLogin = null;
+      pendingLoginPromise = null;
+      destroyAuthView();
+      if (win && !win.isDestroyed()) {
+        if (loadLoginPage) loadLocalLoginPage();
+      }
+    };
+
+    const finishWithError = (err) => {
+      if (finished) return;
+      finished = true;
+      const normalized = normalizeLoginError(err);
+      if (String(normalized.message).startsWith('offline')) {
+        cleanup(false);
+        showOfflinePage();
+      } else {
+        cleanup(true);
+      }
+      reject(normalized);
+    };
+
+    finishPendingLogin = finishWithError;
+    win.once('closed', () => finishWithError(new Error('OAuth window closed by user')));
 
     const handleToken = (event, url) => {
       try {
         const parsed = new URL(url);
         if (parsed.pathname == '/oauth/desktop/callback') {
-          event.preventDefault()
+          if (event && typeof event.preventDefault === 'function') event.preventDefault();
+          const returnedState = parsed.searchParams.get('state');
+          // Clerk drops our custom ?state= through the Discord round-trip
+          // (it rewrites redirect_url to its own callback), so withState()
+          // on the server falls back to the state cookie. If the callback
+          // still arrives stateless, accept a token-bearing callback from
+          // the tracked view rather than stranding the user on login.html
+          // with "OAuth state mismatch". Foreign/garbled states still fail.
+          if (expectedState && returnedState && returnedState !== expectedState) {
+            finishWithError(new Error('OAuth state mismatch'));
+            return;
+          }
+
           const token = parsed.searchParams.get('token');
           if (token && !finished) {
             finished = true;
+            if (timeout) clearTimeout(timeout);
+            timeout = null;
+            finishPendingLogin = null;
+            pendingLoginPromise = null;
             user_session_token = token;
+            isLoggedIn = true;
             saveToken(token);
 
+            win.webContents.send('auth-token', token);
+
+            cleanup(false);
             const indexPath = `http://localhost:${SERVER_PORT}/index.html`
             win.loadURL(indexPath);
 
             resolve(token);
-            if (!oauthWindow.isDestroyed()) oauthWindow.close();
+            return;
+          }
+
+          if (!token) {
+            const errorCode = parsed.searchParams.get('error') || 'missing_token';
+            const messages = {
+              banned: 'This account is banned.',
+              resolve_failed: 'Unable to resolve your account. Please try again.',
+              issue_failed: 'Sign-in failed. Please try again.',
+              missing_token: 'Sign-in failed: no token returned. Please try again.',
+            };
+            finishWithError(new Error(messages[errorCode] || messages.missing_token));
           }
         }
       } catch (err) {
@@ -287,31 +658,65 @@ ipcMain.handle('open-login', async () => {
       }
     };
 
-    oauthWindow.webContents.on('will-redirect', (event, url) => handleToken(event, url));
-    oauthWindow.webContents.on('did-navigate', (event, url) => handleToken(event, url));
+    // Clerk OAuth must complete in this same view/session. Opening Discord in
+    // the system browser splits the sign-in across two browsers: Clerk creates
+    // the attempt here, Discord finishes there, and the callback back into
+    // Electron fails with 403 authorization_invalid. The session already sends
+    // a Chrome-like UA (see configureDesktopAuthSession), which is what stops
+    // Discord's Cloudflare 40333, so let Discord load in-app too.
+    authView.webContents.on('will-redirect', (event, url) => {
+      handleToken(event, url);
+    });
+    authView.webContents.on('did-navigate', (event, url) => handleToken(event, url));
+    authView.webContents.on('did-redirect-navigation', (event, url) => handleToken(event, url));
 
-    oauthWindow.webContents.setWindowOpenHandler(({ url }) => {
-      handleToken(url);
+    // Clerk/Discord popups ("open in new window" / OAuth desktop flows) load
+    // in a separate, untracked window. If the callback token URL opens there,
+    // load it into this tracked view instead of letting the popup strand the
+    // user on login.html. Page navigations stay in-app (see note above).
+    authView.webContents.setWindowOpenHandler(({ url }) => {
+      try {
+        const parsed = new URL(url);
+        if (parsed.pathname === '/oauth/desktop/callback') {
+          authView.webContents.loadURL(url);
+        } else {
+          authView.webContents.loadURL(url);
+        }
+      } catch {
+        authView.webContents.loadURL(url);
+      }
       return { action: 'deny' };
     });
 
-    oauthWindow.on('closed', () => {
-      if (!finished) {
-        finished = true;
-        reject(new Error('OAuth window closed by user'));
-      }
-    });
-
-    const timeout = setTimeout(() => {
-      if (!finished) {
-        finished = true;
-        if (!oauthWindow.isDestroyed()) oauthWindow.close();
-        reject(new Error('OAuth login timed out'));
-      }
+    timeout = setTimeout(() => {
+      finishWithError(new Error('OAuth login timed out'));
     }, 5 * 60 * 1000);
   });
+
+  // Prevent unhandled-rejection noise when the startup auto-login is cancelled;
+  // callers awaiting the promise still observe the rejection.
+  pendingLoginPromise.catch(() => {});
+  return pendingLoginPromise;
+}
+
+ipcMain.handle('open-login', async (event) => {
+  // The Clerk view is added to the window the request came from. If the
+  // module-level `win` reference is stale/missing, recover it from the
+  // sender instead of failing with "Main window not available".
+  if (!win || win.isDestroyed()) {
+    const senderWin = BrowserWindow.fromWebContents(event.sender);
+    if (senderWin && !senderWin.isDestroyed()) win = senderWin;
+  }
+  return startClerkLogin();
 });
 
+ipcMain.handle('cancel-login', async () => {
+  if (finishPendingLogin) {
+    finishPendingLogin(new Error('OAuth window closed by user'));
+    return true;
+  }
+  return false;
+});
 ipcMain.on('close-app', () => {
   app.quit();
 });
@@ -323,51 +728,17 @@ ipcMain.handle('get-token', async () => {
 ipcMain.handle('get-username', async () => {
   console.log('get-username invoked. Token exists:', !!user_session_token);
   if (!user_session_token) return null;
-  try {
-    const response = await fetch('https://24flight.org/oauth/@me', {
-      method: 'GET',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${user_session_token}`
-      }
-    });
-    if (response.ok) {
-      const data = await response.json();
-      console.log('get-username response data:', data);
-      return data.username || null;
-    } else {
-      console.log('get-username failed:', response.status, response.statusText);
-      return null;
-    }
-  } catch (err) {
-    console.error('Error fetching username:', err);
-    return null;
-  }
+  const username = await fetchDesktopUser('/username');
+  console.log('get-username result:', username);
+  return username;
 });
 
 ipcMain.handle('get-globalname', async () => {
   console.log('get-globalname invoked. Token exists:', !!user_session_token);
   if (!user_session_token) return null;
-  try {
-    const response = await fetch('https://24flight.org/oauth/@me', {
-      method: 'GET',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${user_session_token}`
-      }
-    });
-    if (response.ok) {
-      const data = await response.json();
-      console.log('get-globalname response data:', data);
-      return data.global_name || null;
-    } else {
-      console.log('get-globalname failed:', response.status, response.statusText);
-      return null;
-    }
-  } catch (err) {
-    console.error('Error fetching globalname:', err);
-    return null;
-  }
+  const globalName = await fetchDesktopUser('/globalname');
+  console.log('get-globalname result:', globalName);
+  return globalName;
 });
 
 ipcMain.handle('get-app-version', () => {
@@ -380,13 +751,58 @@ ipcMain.handle('get-app-version', () => {
 });
 
 ipcMain.handle('logout', async () => {
+  const tokenToRevoke = user_session_token;
+  if (tokenToRevoke) {
+    try {
+      await fetch(`${WEB_BASE_URL}/oauth/revoke`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${tokenToRevoke}`
+        }
+      });
+    } catch (err) {
+      console.error('Error revoking desktop token on server:', err);
+    }
+  }
   user_session_token = null;
+  isLoggedIn = false;
   deleteStoredToken();
+  try {
+    const ses = session.fromPartition(getDesktopSessionPartition());
+    await ses.clearStorageData();
+  } catch (err) {
+    console.warn('Failed to clear desktop auth session storage:', err);
+  }
+  try {
+    if (win && !win.isDestroyed()) {
+      win.webContents.send('24flight-logged-out');
+    }
+  } catch (err) {
+    // ignore
+  }
+  /* Land straight on the Clerk sign-in view — the user just signed out, so
+     there is no point showing the local "retry" card and making them click
+     through to the same screen. */
+  if (win && !win.isDestroyed()) {
+    startClerkLogin().catch((err) => {
+      console.error('Logout Clerk sign-in failed:', err?.message || err);
+    });
+  }
   return true;
 });
 
 ipcMain.handle('get-login', () => {
   return isLoggedIn;
+});
+
+ipcMain.handle('get-net-status', () => {
+  return { status: getNetStatus(), ws: getWSStatus() };
+});
+
+ipcMain.handle('net-retry', async () => {
+  const online = await refreshNetworkStatus();
+  return { status: online ? 'online' : 'offline', ws: getWSStatus() };
 });
 
 let telemetryInterval = null;
@@ -503,9 +919,12 @@ ipcMain.handle('open-aircraft-window', (event, callsign) => {
     }
 
     const aircraftWindow = new BrowserWindow({
-      width: 710,
-      height: 550,
+      width: 480,
+      height: 560,
+      minWidth: 380,
+      minHeight: 440,
       frame: false,
+      backgroundColor: '#101114',
       resizable: true,
       webPreferences: {
         devTools: false,
@@ -569,6 +988,49 @@ ipcMain.handle('update-discord-activity', (event, state) => {
 
 ipcMain.handle('autopilot-stop', () => {
   stopAutopilotPayload();
+});
+
+ipcMain.handle('get-java-worker-status', () => {
+  return getJavaWorkerStatus();
+});
+
+ipcMain.handle('autopilot-check', async () => {
+  try {
+    return await checkAutopilotReadiness();
+  } catch (err) {
+    console.error('Autopilot readiness check failed:', err);
+    return {
+      ok: false,
+      problems: [{
+        id: 'check',
+        title: 'Autopilot check failed',
+        detail: String(err && err.message ? err.message : err),
+        fix: 'Restart 24Flight Desktop and try again. If it keeps failing, reinstall the app.',
+      }],
+      backend: null,
+      platform: process.platform,
+      engaged: false,
+      running: false,
+    };
+  }
+});
+
+ipcMain.handle('get-autopilot-state', () => {
+  return getAutopilotState();
+});
+
+ipcMain.handle('autopilot-setup-input', async () => {
+  try {
+    return await setupInputPermissions();
+  } catch (err) {
+    console.error('Autopilot input setup failed:', err);
+    return { ok: false, message: String(err && err.message ? err.message : err) };
+  }
+});
+
+ipcMain.handle('init-java-worker', async () => {
+  await initJavaWorker();
+  return getJavaWorkerStatus();
 });
 
 let overlayWin = null;

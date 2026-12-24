@@ -5,81 +5,98 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>24Flight - Autopilot</title>
-    <link rel="stylesheet" href="/topbar/topbar.css" />
-    <link rel="stylesheet" href="css/area.css" />
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
+    <link rel="stylesheet" href="/css/app.css" />
+    <link rel="stylesheet" href="/topbar/topbar.css" />
     <link rel="stylesheet" href="css/autopilot.css" />
 </head>
 
 <body>
     <div class="top-bar" id="top-bar"></div>
 
-    <div class="content">
+    <div id="app-content">
         <div id="disclaimer-modal">
-            <div id="disclaimer-inner">
-                <h1>Autopilot Beta Disclaimer</h1>
+            <div id="disclaimer-inner" class="card">
+                <span class="beta-badge">Beta software</span>
+                <h1>Autopilot disclaimer</h1>
                 <p>This autopilot feature is beta software. It may crash, behave unexpectedly, and could leave the system inoperable until restarted.</p>
                 <ul>
                     <li>Not responsible for system instability.</li>
                     <li>If you find bugs, please submit a complaint to 24Flight.</li>
                     <li>Use only if you understand this is experimental and may fail.</li>
                 </ul>
-                <button id="accept-disclaimer-btn">Accept and continue</button>
+                <div class="disclaimer-actions">
+                    <button id="accept-disclaimer-btn" class="btn-primary" type="button">Accept and continue</button>
+                </div>
             </div>
         </div>
 
         <div id="ap-container" class="ap-container hidden">
-            <div class="ap-sidebar">
-                <h1>Autopilot Beta</h1>
-                <p>Select a tracked aircraft, create a waypoint route, and send the route to the autopilot bridge.</p>
+            <aside class="ap-sidebar card">
+                <h1>Autopilot <span class="badge">Beta</span></h1>
+                <p class="ap-intro">Select a tracked aircraft, build a waypoint route, then send it to the autopilot bridge.</p>
 
                 <div class="ap-field">
-                    <label for="call-sign-select">Aircraft Callsign</label>
+                    <label for="call-sign-select">Aircraft callsign</label>
                     <select id="call-sign-select">
-                        <option value="">Loading aircraft...</option>
+                        <option value="">Loading aircraft…</option>
                     </select>
                 </div>
 
                 <div class="ap-field">
-                    <label>Waypoint</label>
-                    <input id="waypoint-x" type="number" placeholder="X coordinate" step="1" />
-                    <input id="waypoint-y" type="number" placeholder="Y coordinate" step="1" />
-                    <input id="waypoint-altitude" type="number" placeholder="Altitude (optional)" step="1" />
+                    <label>Add waypoint</label>
+                    <div class="wp-inputs">
+                        <input id="waypoint-x" type="number" placeholder="X" step="1" aria-label="Waypoint X coordinate" />
+                        <input id="waypoint-y" type="number" placeholder="Y" step="1" aria-label="Waypoint Y coordinate" />
+                        <input id="waypoint-altitude" type="number" placeholder="Alt (optional)" step="1" aria-label="Waypoint altitude, optional" />
+                    </div>
                     <button id="add-waypoint-btn" type="button">Add waypoint</button>
                 </div>
 
-                <div class="ap-field waypoint-list" id="waypoint-list">
-                    <em>No waypoints yet. Click the map or add coordinates manually.</em>
+                <div class="ap-field">
+                    <label for="waypoint-list">Route</label>
+                    <div class="waypoint-list" id="waypoint-list">
+                        <em>No waypoints yet. Click the map or add coordinates manually.</em>
+                    </div>
                 </div>
 
-                <div class="ap-divider ap-field">
-                    <button id="start-autopilot-btn" type="button">Start Autopilot</button>
+                <div class="ap-field ap-actions">
+                    <button id="ap-toggle-btn" class="btn-primary" type="button">Start autopilot</button>
                     <button id="clear-waypoints-btn" type="button">Clear waypoints</button>
-                    <button id="stop-autopilot" type="button">Stop Autopilot</button>
+                    <p class="ap-hotkey">Emergency stop: <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Alt</kbd>+<kbd>K</kbd></p>
                 </div>
+
+                <div id="ap-check-results" class="ap-check-results hidden" role="alert"></div>
 
                 <div id="route-status" class="route-status info">Accept the disclaimer and create a route.</div>
 
+                <div id="java-worker-status" class="route-status info" title="Keyboard input worker (Java). On Linux/macOS this needs an input backend such as ydotool, xdotool, wtype or cliclick, plus the OS permissions described in the README.">Input worker: checking…</div>
+
                 <div class="yoke-display hidden" id="yoke-display">
-                    <div class="yoke-label">Yoke Output</div>
+                    <div class="yoke-label">Yoke output</div>
                     <div class="yoke-bar">
                         <div class="yoke-center"></div>
                         <div class="yoke-fill" id="yoke-fill"></div>
                         <div class="yoke-value" id="yoke-value">0%</div>
                     </div>
                 </div>
-            </div>
+            </aside>
 
-            <div class="ap-panel">
+            <section class="ap-panel card">
                 <div id="map"></div>
                 <div class="legend">Click the map to add a waypoint. Waypoints are sent in the order added.</div>
-            </div>
+            </section>
         </div>
+
+        <button id="ap-override-btn" class="ap-override-btn hidden" type="button" title="Start anyway even though the autopilot check failed. The autopilot may not steer correctly.">
+            Override — start anyway
+        </button>
     </div>
 
     <script>
         window.topBarSettings = {
             title: "24Flight - Autopilot",
+            navActive: "autopilot"
         };
     </script>
     <script src="/topbar/topbar.js"></script>

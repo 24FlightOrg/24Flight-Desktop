@@ -4,96 +4,131 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>24Flight — Sign in</title>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orestbida/cookieconsent@3.1.0/dist/cookieconsent.css" />
+    <link rel="stylesheet" href="/css/app.css" />
+    <link rel="stylesheet" href="/topbar/topbar.css" />
     <style>
-        body {
-            margin: 0;
-            height: 100vh;
+        /* Login retry screen: shown only if the in-app Clerk sign-in is
+           cancelled or fails (main process auto-starts sign-in on launch). */
+        body { overflow: hidden; }
+        .login-wrap {
+            height: 100%;
             display: flex;
             align-items: center;
-            justify-content: flex-start;
-            background-image: url('login/image-bg.png');
-            background-repeat: no-repeat;
-            background-size: cover;
-            background-position: center center;
-            font-family: Arial, sans-serif;
-            color: white;
+            justify-content: center;
+            padding: 32px;
+            background:
+                linear-gradient(rgba(16, 17, 20, 0.82), rgba(16, 17, 20, 0.92)),
+                url('login/image-bg.png') center / cover no-repeat,
+                var(--bg);
         }
-
-        .container {
+        .login-card {
+            width: 400px;
+            max-width: 100%;
+            background: var(--panel);
+            border: 1px solid var(--border-strong);
+            border-radius: var(--radius-lg);
+            padding: 32px 30px 28px;
             text-align: center;
-            background: rgba(255, 255, 255, 0.15);
-            padding: 40px;
-            margin-left: 12vw;
-            backdrop-filter: blur(2px) saturate(180%);
-            border: 1px solid rgba(255, 255, 255, 0.8);
-            border-radius: 2rem;
-            box-shadow: 0 8px 32px rgba(31, 38, 135, 0.2), inset 0 4px 20px rgba(255, 255, 255, 0.3);
+            box-shadow: 0 18px 48px rgba(0, 0, 0, 0.5);
         }
-
-        .container::after {
-            content: '';
-            position: absolute;
-            top: 0;
-            left: 0;
-            width: 100%;
-            height: 100%;
-            background: rgba(255, 255, 255, 0.1);
-            border-radius: 2rem;
-            backdrop-filter: blur(1px);
-            box-shadow: inset -10px -8px 0px -11px rgba(255, 255, 255, 1), inset 0px -9px 0px -8px rgba(255, 255, 255, 1);
-            opacity: 0.6;
-            z-index: -1;
-            filter: blur(1px) drop-shadow(10px 4px 6px black) brightness(115%);
-        }
-
-        h1 {
-            margin-bottom: 20px;
-            font-size: 24px;
-            color: black;
-        }
-
-        .discord-btn {
+        .login-logo { height: 58px; width: auto; margin-bottom: 18px; }
+        .login-card h1 { font-size: 21px; font-weight: 700; margin-bottom: 8px; }
+        .login-card p { color: var(--text-2); font-size: 13.5px; line-height: 1.55; margin-bottom: 22px; }
+        #login-btn {
             display: inline-flex;
             align-items: center;
+            justify-content: center;
             gap: 10px;
-            background-color: #5865f2;
-            color: white;
-            font-size: 16px;
-            font-weight: bold;
-            padding: 12px 24px;
-            border-radius: 8px;
-            text-decoration: none;
-            transition: background 0.2s ease-in-out;
+            width: 100%;
+            padding: 11px 20px;
+            font-size: 14.5px;
         }
-
-        .discord-btn img {
-            height: 20px;
-            width: 20px;
+        #login-btn img { width: 18px; height: 18px; }
+        #login-error {
+            display: none;
+            color: #ff9a9a;
+            background: rgba(255, 82, 82, 0.1);
+            border: 1px solid rgba(255, 82, 82, 0.35);
+            border-radius: 6px;
+            padding: 9px 12px;
+            margin-top: 14px;
+            font-size: 13px;
         }
-
-        .discord-btn:hover {
-            background-color: #4752c4;
-        }
+        .login-foot { color: var(--text-3); font-size: 12px; margin-top: 18px; }
     </style>
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orestbida/cookieconsent@3.1.0/dist/cookieconsent.css" />
-    <link rel="stylesheet" href="/topbar/topbar.css" />
 </head>
 
 <body>
     <div class="top-bar" id="top-bar"></div>
 
-    <div class="container">
-        <h1>Welcome to 24Flight! Please log in.</h1>
-        <button onclick="window.electronAuth.openLogin();" class="discord-btn">
-            <img src="login/discord.png" alt="Discord" />
-            <span>Login with Discord</span>
-        </button>
+    <div id="app-content">
+        <div class="login-wrap">
+            <div class="login-card">
+                <img class="login-logo" src="/assets/24flight.png" alt="24Flight">
+                <h1>Welcome to 24Flight</h1>
+                <p>Sign in to open the desktop app. Your browser sign-in opens inside this window.</p>
+                <button id="login-btn" class="btn-primary" type="button">
+                    <img src="login/discord.png" alt="">
+                    <span id="login-btn-text">Sign in with Clerk</span>
+                </button>
+                <p id="login-error"></p>
+                <p class="login-foot">Signed in already? Reopen 24Flight and it will continue automatically.</p>
+            </div>
+        </div>
     </div>
 
     <script>
+        // This page is only a fallback/retry screen. The main process normally
+        // opens the Clerk view itself (on launch and right after sign-out), so
+        // in the common path the user never sits on this card.
+        //
+        // The one exception: arriving via ?fromLogout=1 means sign-out failed
+        // to open Clerk directly. In that case auto-open Clerk once — but only
+        // here, never on a plain load, because an unconditional auto-call raced
+        // the startup login, cancelled it, reloaded this page, and looped.
+        // startClerkLogin() is also single-flight in the main process.
+        const btn = document.getElementById('login-btn');
+        const text = document.getElementById('login-btn-text');
+        const errEl = document.getElementById('login-error');
+
+        async function beginLogin() {
+            if (btn.disabled) return;
+            btn.disabled = true;
+            text.textContent = 'Signing in…';
+            errEl.style.display = 'none';
+            try {
+                await window.electronAuth.openLogin();
+            } catch (err) {
+                const msg = err && err.message ? err.message : String(err || 'Sign-in failed. Please try again.');
+                if (msg.includes('offline') || (window.appStatus && window.appStatus.isOffline())) {
+                    // Main process shows the dedicated offline page and will
+                    // resume sign-in automatically — nothing to retry here.
+                    errEl.textContent = 'No internet connection. Connect to the internet to sign in.';
+                } else {
+                    errEl.textContent = msg.includes('closed by user') ? 'Sign-in cancelled.' : msg;
+                }
+                errEl.style.display = 'block';
+                btn.disabled = false;
+                text.textContent = 'Sign in with Clerk';
+            }
+        }
+
+        btn.addEventListener('click', beginLogin);
+
+        if (new URLSearchParams(window.location.search).get('fromLogout') === '1') {
+            // Small delay so the shell paints; the Clerk view then covers this
+            // card, leaving the user on the actual sign-in screen.
+            setTimeout(beginLogin, 150);
+        }
+    </script>
+
+    <script>
         window.topBarSettings = {
-            title: "24Flight - Login",
-            hideNav: true
+            title: "24Flight — Sign in",
+            hideNav: true,
+            hideSidebar: true
         };
     </script>
     <script src="/topbar/topbar.js"></script>

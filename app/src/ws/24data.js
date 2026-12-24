@@ -29,7 +29,18 @@ export function sendWS(data) {
 
 export function getWSStatus() {
     if (ws && ws.readyState === WebSocket.OPEN) return 'online';
+    if (ws && ws.readyState === WebSocket.CONNECTING) return 'connecting';
     return 'offline';
+}
+
+export function reconnectWS() {
+    if (reconnectInterval) {
+        clearInterval(reconnectInterval);
+        reconnectInterval = null;
+    }
+    if (ws && ws.readyState === WebSocket.CONNECTING) return;
+    try { ws?.terminate(); } catch { /* ignore */ }
+    ws = null;
 }
 
 export function initWS(mainWindow) {

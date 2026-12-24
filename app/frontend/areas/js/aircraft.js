@@ -14,6 +14,15 @@ function safeText(id, text) {
   if (el) el.textContent = text ?? '-';
 }
 
+function setStatus(state, text) {
+  const el = document.getElementById('status');
+  if (!el) return;
+  el.classList.remove('live', 'error');
+  if (state) el.classList.add(state);
+  const textEl = el.querySelector('.status-text') || el;
+  textEl.textContent = text;
+}
+
 function resolveDisplayCallsign(ac) {
   try {
     if (ac && ac.playerName && flightPlansObj && flightPlansObj[ac.playerName] && flightPlansObj[ac.playerName].callsign) {
@@ -30,11 +39,11 @@ function updateUI() {
 
   const ac = lastAircraftData[targetCallsign];
   if (!ac) {
-    document.getElementById('status').textContent = 'Aircraft not found.';
+    setStatus('error', 'Aircraft not found.');
     return;
   }
 
-  document.getElementById('status').textContent = 'Live';
+  setStatus('live', 'Live');
   const display = resolveDisplayCallsign(ac);
   safeText('callsign', display);
   safeText('player', ac.playerName || '-');
@@ -52,17 +61,13 @@ function updateUI() {
   safeText('fp-callsign', (plan && plan.callsign) ? plan.callsign : (ac.callsign || targetCallsign || '-'));
 
   const title = plan && plan.callsign ? plan.callsign : (ac.callsign || targetCallsign || 'Aircraft');
-  if (window.topBarSettings && window.topBarSettings.title !== title) {
-    window.topBarSettings.title = title;
-    if (typeof window.renderTopBar === 'function') {
-      window.renderTopBar();
-    }
-  }
+  if (window.topBarSettings) window.topBarSettings.title = title;
+  if (window.appStatus) window.appStatus.setTitle(title);
 }
 
 function init() {
   if (!targetCallsign) {
-    document.getElementById('status').textContent = 'No callsign provided.';
+    setStatus('error', 'No callsign provided.');
     return;
   }
 

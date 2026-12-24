@@ -127,22 +127,29 @@
         {
           "from": "apinputworker/InputWorker.jar",
           "to": "apinputworker/InputWorker.jar"
+        },
+        {
+          "from": "apinputworker/linux",
+          "to": "apinputworker/linux"
         }
       ]
     },
     "deb": {
       "depends": [
-        "openjdk-26-jre"
+        "openjdk-26-jre",
+        "ydotool"
       ]
     },
     "rpm": {
       "depends": [
-        "java-latest-openjdk"
+        "java-latest-openjdk",
+        "ydotool"
       ]
     },
     "pacman": {
       "depends": [
-        "jre-openjdk"
+        "jre-openjdk",
+        "ydotool"
       ]
     },
     "apk": {

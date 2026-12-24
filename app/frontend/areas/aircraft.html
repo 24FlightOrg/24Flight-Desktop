@@ -5,6 +5,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Aircraft</title>
+  <link rel="stylesheet" href="/css/app.css" />
   <link rel="stylesheet" href="/topbar/topbar.css" />
   <link rel="stylesheet" href="css/aircraft.css" />
 </head>
@@ -12,52 +13,52 @@
 <body>
   <div class="top-bar" id="top-bar"></div>
 
-  <div id="aircraft-info">
-    <div class="aircraft-card">
-      <div class="status-header">
-        <span class="status-label">Status</span>
-        <div id="status">Loading...</div>
-      </div>
+  <div id="app-content">
+    <div class="page-scroll aircraft-scroll">
+      <div class="card aircraft-card">
+        <div class="status-header">
+          <span class="status-label">Status</span>
+          <span id="status"><span class="dot"></span><span class="status-text">Loading…</span></span>
+        </div>
 
-      <div class="data-grid">
-        <div class="data-item callsign">
+        <div class="callsign-block">
           <span class="data-label">Callsign</span>
-          <span class="data-value" id="callsign">-</span>
+          <span class="callsign-value mono" id="callsign">-</span>
+          <span class="player-value" id="player">-</span>
         </div>
-        <div class="data-item">
-          <span class="data-label">Player</span>
-          <span class="data-value" id="player">-</span>
-        </div>
-        <div class="data-item">
-          <span class="data-label">Flightplan Callsign</span>
-          <span class="data-value" id="fp-callsign">-</span>
-        </div>
-        <div class="data-item">
-          <span class="data-label">Type</span>
-          <span class="data-value" id="type">-</span>
-        </div>
-        <div class="data-item">
-          <span class="data-label">Altitude</span>
-          <span class="data-value" id="alt">-</span>
-        </div>
-        <div class="data-item">
-          <span class="data-label">Speed</span>
-          <span class="data-value" id="spd">-</span>
-        </div>
-        <div class="data-item">
-          <span class="data-label">Heading</span>
-          <span class="data-value" id="hdg">-</span>
-        </div>
-        <div class="data-item">
-          <span class="data-label">Position</span>
-          <span class="data-value" id="pos">-</span>
+
+        <div class="data-grid">
+          <div class="data-item">
+            <span class="data-label">Flightplan callsign</span>
+            <span class="data-value mono" id="fp-callsign">-</span>
+          </div>
+          <div class="data-item">
+            <span class="data-label">Type</span>
+            <span class="data-value" id="type">-</span>
+          </div>
+          <div class="data-item">
+            <span class="data-label">Altitude</span>
+            <span class="data-value mono" id="alt">-</span>
+          </div>
+          <div class="data-item">
+            <span class="data-label">Speed</span>
+            <span class="data-value mono" id="spd">-</span>
+          </div>
+          <div class="data-item">
+            <span class="data-label">Heading</span>
+            <span class="data-value mono" id="hdg">-</span>
+          </div>
+          <div class="data-item">
+            <span class="data-label">Position</span>
+            <span class="data-value mono" id="pos">-</span>
+          </div>
         </div>
       </div>
     </div>
   </div>
 
   <script>
-    window.topBarSettings = { title: 'Aircraft' };
+    window.topBarSettings = { title: 'Aircraft', hideNav: true, hideSidebar: true };
   </script>
   <script src="/topbar/topbar.js"></script>
   <script src="js/aircraft.js"></script>

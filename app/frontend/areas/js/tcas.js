@@ -1,199 +1,113 @@
-const wsPending = new Map();
-let wsRequestId = 0;
-let planeData = [];
+/* TCAS Monitor page — thin view over the app-wide engine (js/tcas-engine.js,
+ * loaded by the shell). Detection, audio alerts and indicators live in the
+ * engine so they keep working on other pages; this script only renders the
+ * table/status box and forwards the settings controls.
+ *
+ * The shell injects the engine asynchronously, so this page waits for
+ * window.tcasEngine to appear (with a timeout) instead of assuming it is
+ * ready on DOMContentLoaded. */
+(function () {
+  'use strict';
 
-const TCAS_HORIZONTAL_THRESHOLD = 500;
-const TCAS_VERTICAL_THRESHOLD = 304.8;
+  function escapeHtml(value) {
+    return String(value == null ? '' : value)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
 
-const tcasConflicts = new Set();
-let tcasCheckInterval = null;
-let tcasAudioInterval = null;
+  function initWithEngine(engine) {
+    var playerInput = document.getElementById('player-input');
+    var tcasToggle = document.getElementById('tcas-toggle');
+    var statusBox = document.getElementById('tcas-alert-status');
+    var tbody = document.getElementById('aircraft-table-body');
 
-const enableTCAS = { value: true }; 
-const tcasAudio = new Audio('https://upload.wikimedia.org/wikipedia/commons/c/c3/Tcas_traffic.ogg');
-const currentSound = { interval: 1000 };
-let playerUser = 'GreenvillSSnick';
-
-// --- Link Configuration Event Hooks ---
-document.addEventListener("DOMContentLoaded", () => {
-    const playerInput = document.getElementById("player-input");
-    const tcasToggle = document.getElementById("tcas-toggle");
+    var saved = engine.getState();
 
     if (playerInput) {
-        playerInput.addEventListener("input", (e) => {
-            playerUser = e.target.value.trim();
-            checkTCAS();
-        });
+      playerInput.value = saved.playerUser || '';
+      playerInput.addEventListener('input', function (e) {
+        engine.setPlayerUser(e.target.value);
+      });
     }
-
     if (tcasToggle) {
-        tcasToggle.addEventListener("change", (e) => {
-            enableTCAS.value = e.target.checked;
-            checkTCAS();
-        });
+      tcasToggle.checked = saved.enabled;
+      tcasToggle.addEventListener('change', function (e) {
+        engine.setEnabled(e.target.checked);
+      });
     }
 
-    startTCASMonitoring();
-});
-
-// --- Network Message Handlers ---
-if (window['24data']) {
-    window['24data'].onMessage((data) => {
-        try {
-            const msg = JSON.parse(data);
-
-            if (msg.requestId && wsPending.has(msg.requestId)) {
-                wsPending.get(msg.requestId)(msg);
-                wsPending.delete(msg.requestId);
-                return;
-            }
-
-            if (msg.type === 'acft' && msg.payload) {
-                handleAircraftUpdate(msg.payload);
-            }
-        } catch (e) {
-            console.error('Error handling message:', e);
-        }
-    });
-
-    window['24data'].onUpdate((data) => {
-        if (data.status === 'offline') {
-            console.log('24data is offline');
-        }
-    });
-}
-
-function handleAircraftUpdate(aircraft) {
-    try {
-        planeData = Object.entries(aircraft).map(([callsign, data]) => ({
-            callsign: callsign,
-            playerName: data.playerName,
-            altitude: data.altitude,
-            isOnGround: data.isOnGround,
-            posX: data.position ? data.position.x : 0,
-            posY: data.position ? data.position.y : 0
-        }));
-        
-        updateAircraftTable();
-    } catch (e) {
-        console.error("Error updating plane data context array:", e);
-    }
-}
-
-// --- Tracking Calculations Engine ---
-function checkTCAS() {
-    if (!enableTCAS.value) {
-        if (tcasAudioInterval) { clearInterval(tcasAudioInterval); tcasAudioInterval = null; }
-        tcasConflicts.clear();
-        updateUIStatus(false, "OFFLINE");
-        updateAircraftTable();
-        return;
-    }
-
-    tcasConflicts.clear();
-
-    // Check separation paths across all live airborne planes
-    for (let i = 0; i < planeData.length; i++) {
-        const a1 = planeData[i];
-        if (a1.isOnGround || (a1.isOnGround === undefined && a1.altitude < 161)) continue;
-
-        for (let j = i + 1; j < planeData.length; j++) {
-            const a2 = planeData[j];
-            if (a2.isOnGround || (a2.isOnGround === undefined && a2.altitude < 161)) continue;
-
-            const dx_m = (a1.posX - a2.posX) * 0.56;
-            const dy_m = (a1.posY - a2.posY) * 0.56;
-            const horizontalDist = dx_m * dx_m + dy_m * dy_m;
-
-            const alt1_m = a1.altitude * 0.3048;
-            const alt2_m = a2.altitude * 0.3048;
-            const verticalDist = Math.abs(alt1_m - alt2_m);
-
-            if (
-                horizontalDist < TCAS_HORIZONTAL_THRESHOLD ** 2 &&
-                verticalDist < TCAS_VERTICAL_THRESHOLD
-            ) {
-                tcasConflicts.add(a1.callsign);
-                tcasConflicts.add(a2.callsign);
-            }
-        }
-    }
-
-    // Isolate if own tracking ID matches current active hazards
-    const conflictArray = Array.from(tcasConflicts);
-    const playerInConflict = planeData.some(acft => 
-        conflictArray.includes(acft.callsign) && acft.playerName === playerUser
-    );
-
-    if (tcasConflicts.size > 0 && playerInConflict) {
-        updateUIStatus(true, "⚠️ TRAFFIC ALERT - CONFLICT DETECTED ⚠️");
-        
-        if (!tcasAudioInterval) {
-            tcasAudioInterval = setInterval(() => {
-                tcasAudio.currentTime = 0;
-                tcasAudio.play().catch(err => console.warn("Audio stream error:", err));
-            }, currentSound.interval);
-        }
-    } else {
-        updateUIStatus(false, "MONITORING - NO CONFLICTS");
-        if (tcasAudioInterval) { clearInterval(tcasAudioInterval); tcasAudioInterval = null; }
-    }
-    
-    updateAircraftTable();
-}
-
-// --- Layout Modifiers ---
-function updateUIStatus(isActiveAlert, textContent) {
-    const statusBox = document.getElementById("tcas-alert-status");
-    if (!statusBox) return;
-
-    if (isActiveAlert) {
-        statusBox.className = "alert-status-box active-warning";
-        statusBox.textContent = textContent;
-    } else {
-        statusBox.className = "alert-status-box";
-        statusBox.textContent = textContent;
-        if (textContent === "OFFLINE") {
-            statusBox.style.color = "#718096";
+    function render(snapshot) {
+      if (statusBox) {
+        if (!snapshot.enabled) {
+          statusBox.className = 'alert-status-box';
+          statusBox.style.color = '#718096';
+          statusBox.textContent = 'OFFLINE';
+        } else if (snapshot.playerInConflict) {
+          statusBox.className = 'alert-status-box active-warning';
+          statusBox.style.color = '';
+          statusBox.textContent = '⚠️ TRAFFIC ALERT - CONFLICT DETECTED ⚠️';
         } else {
-            statusBox.style.color = "";
+          statusBox.className = 'alert-status-box';
+          statusBox.style.color = '';
+          statusBox.textContent = 'MONITORING - NO CONFLICTS';
         }
-    }
-}
+      }
 
-function updateAircraftTable() {
-    const tbody = document.getElementById("aircraft-table-body");
-    if (!tbody) return;
-
-    if (planeData.length === 0) {
-        tbody.innerHTML = `<tr><td colspan="5" style="text-align: center; color: #718096; padding: 20px;">Awaiting network stream packets...</td></tr>`;
+      if (!tbody) return;
+      if (!snapshot.planeData || snapshot.planeData.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="5" style="text-align: center; color: var(--text-3); padding: 28px;">Awaiting network stream packets…</td></tr>';
         return;
+      }
+
+      var conflictSet = {};
+      (snapshot.conflicts || []).forEach(function (c) { conflictSet[c] = true; });
+
+      var html = '';
+      snapshot.planeData.forEach(function (acft) {
+        var isConflicted = !!conflictSet[acft.callsign];
+        var isSelf = acft.playerName === snapshot.playerUser;
+        var rowClass = isConflicted ? ' class="row-conflict"' : '';
+        var nameLabel = isSelf
+          ? '<strong>' + escapeHtml(acft.playerName) + ' [Self]</strong>'
+          : escapeHtml(acft.playerName);
+        var altitude = (acft.altitude || 0).toLocaleString();
+
+        html += '<tr' + rowClass + '>' +
+          '<td class="td-callsign">' + escapeHtml(acft.callsign) + '</td>' +
+          '<td>' + nameLabel + '</td>' +
+          '<td>' + altitude + ' ft</td>' +
+          '<td>' + (acft.isOnGround ? 'On Ground' : 'Airborne') + '</td>' +
+          '<td class="td-pos">' + Math.round(acft.posX || 0) + ', ' + Math.round(acft.posY || 0) + '</td>' +
+          '</tr>';
+      });
+      tbody.innerHTML = html;
     }
 
-    let html = "";
-    planeData.forEach(acft => {
-        const isConflicted = tcasConflicts.has(acft.callsign);
-        const isSelf = acft.playerName === playerUser;
-        const rowClass = isConflicted ? 'class="row-conflict"' : '';
-        const nameLabel = isSelf ? `<strong>${acft.playerName} [Self]</strong>` : acft.playerName;
+    engine.onChange(render);
+    render(engine.getState());
+  }
 
-        html += `
-            <tr ${rowClass}>
-                <td style="font-family: monospace; font-weight: bold;">${acft.callsign}</td>
-                <td>${nameLabel}</td>
-                <td>${acft.altitude.toLocaleString()} ft</td>
-                <td>${acft.isOnGround ? 'On Ground' : 'Airborne'}</td>
-                <td style="font-family: monospace; color: #a0aec0;">${Math.round(acft.posX)}, ${Math.round(acft.posY)}</td>
-            </tr>
-        `;
-    });
+  function waitForEngine() {
+    var statusBox = document.getElementById('tcas-alert-status');
+    var waited = 0;
+    var timer = setInterval(function () {
+      waited += 100;
+      if (window.tcasEngine) {
+        clearInterval(timer);
+        initWithEngine(window.tcasEngine);
+      } else if (waited >= 5000) {
+        clearInterval(timer);
+        if (statusBox) statusBox.textContent = 'TCAS engine unavailable';
+      }
+    }, 100);
+  }
 
-    tbody.innerHTML = html;
-}
-
-function startTCASMonitoring() {
-    if (tcasCheckInterval !== null) return;
-    tcasCheckInterval = setInterval(() => {
-        checkTCAS();
-    }, 500);
-}
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', waitForEngine);
+  } else {
+    waitForEngine();
+  }
+})();
