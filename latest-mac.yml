@@ -1,8 +1,9 @@
-version: 0.2.0-beta
+version: 0.2.1-beta
 files:
-  - url: 24Flight-0.2.0-beta-mac.zip
-    sha512: d4pq7TsEs7ULuCkavGlxnp2DL3eNitMgXLI5N70pwZaaTlCrFFmcUuwOoeRChWOPGAegiyKfkSDf5JQ2gV3oVA==
-    size: 538330158
-path: 24Flight-0.2.0-beta-mac.zip
-sha512: d4pq7TsEs7ULuCkavGlxnp2DL3eNitMgXLI5N70pwZaaTlCrFFmcUuwOoeRChWOPGAegiyKfkSDf5JQ2gV3oVA==
-releaseDate: '2026-12-24T06:13:26.000Z'
+  - url: 24Flight-0.2.1-beta-mac.zip
+    sha512: mby0q/fD781D5+Q8Vfh2hnO0qBrV4o+iSj1tyVgiwUMgnrdCLqp0Qw9uc0M1toazw/pAneUkhP4CbRpfWxLcYA==
+    size: 538180571
+    blockMapSize: 563303
+path: 24Flight-0.2.1-beta-mac.zip
+sha512: mby0q/fD781D5+Q8Vfh2hnO0qBrV4o+iSj1tyVgiwUMgnrdCLqp0Qw9uc0M1toazw/pAneUkhP4CbRpfWxLcYA==
+releaseDate: '2026-12-25T22:46:03.000Z'

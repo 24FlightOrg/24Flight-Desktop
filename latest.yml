@@ -1,8 +1,9 @@
-version: 0.2.0-beta
+version: 0.2.1-beta
 files:
-  - url: 24Flight.Setup.0.2.0-beta.exe
-    sha512: 1XOV7cP72z1397VQc0AQzKo8oL3wEbCjdKSg4FGoFBfNqrQEQR09wxR6joXN6D4tt0bP5UAz0MKjiS19AqdlxQ==
-    size: 313109494
-path: 24Flight.Setup.0.2.0-beta.exe
-sha512: 1XOV7cP72z1397VQc0AQzKo8oL3wEbCjdKSg4FGoFBfNqrQEQR09wxR6joXN6D4tt0bP5UAz0MKjiS19AqdlxQ==
-releaseDate: '2026-12-24T06:13:26.000Z'
+  - url: 24Flight.Setup.0.2.1-beta.exe
+    sha512: gGN+Jdy7Ot+r531CuLaR+gG8diLJTnx9CVaCnFChXvDKsh8op+cc5+btz43MbYI+KMe/Lm50yQCgKTQ7dGbzQw==
+    size: 312985782
+    blockMapSize: 326790
+path: 24Flight.Setup.0.2.1-beta.exe
+sha512: gGN+Jdy7Ot+r531CuLaR+gG8diLJTnx9CVaCnFChXvDKsh8op+cc5+btz43MbYI+KMe/Lm50yQCgKTQ7dGbzQw==
+releaseDate: '2026-12-25T22:46:03.000Z'
