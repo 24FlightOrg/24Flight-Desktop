@@ -13,7 +13,6 @@
     map: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 6v16l7-4 8 4 7-4V2l-7 4-8-4-7 4z"/><line x1="8" y1="2" x2="8" y2="18"/><line x1="16" y1="6" x2="16" y2="22"/></svg>',
     autopilot: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.127.96.361 1.903.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0 1 22 16.92z" opacity="0"/><path d="M2.5 19h19"/><path d="M12 3v3"/><path d="M5 21c4.5-6 9.5-9 14-9"/><circle cx="12" cy="8" r="2"/></svg>',
     tcas: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M1.42 9a16 16 0 0 1 21.16 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><line x1="12" y1="20" x2="12.01" y2="20"/></svg>',
-    overlay: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/><path d="M7 12l3-4 2 3 3-5 2 6"/></svg>',
     logout: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>'
   };
 
@@ -23,8 +22,7 @@
     { section: 'Flight tools' },
     { id: 'map', label: 'Live Map', href: '/areas/map.html', icon: ICONS.map },
     { id: 'autopilot', label: 'Autopilot', href: '/areas/autopilot.html', icon: ICONS.autopilot },
-    { id: 'tcas', label: 'TCAS Monitor', href: '/areas/tcas.html', icon: ICONS.tcas },
-    { id: 'overlay', label: 'Game Overlay', href: '/areas/overlay.html', icon: ICONS.overlay }
+    { id: 'tcas', label: 'TCAS Monitor', href: '/areas/tcas.html', icon: ICONS.tcas }
   ];
 
   function loadScript(src) {
@@ -42,7 +40,6 @@
     if (p.indexOf('/map.html') !== -1) return 'map';
     if (p.indexOf('/autopilot.html') !== -1) return 'autopilot';
     if (p.indexOf('/tcas.html') !== -1) return 'tcas';
-    if (p.indexOf('/overlay.html') !== -1 && p.indexOf('/areas/') !== -1) return 'overlay';
     return null;
   }
 

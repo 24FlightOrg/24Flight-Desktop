@@ -11,6 +11,9 @@
       (js/three-map.js, js/index.js, js/data.js, css/index.css).
       Data comes from the Electron main process via window['24data']
       (areas/js/24pilot-bridge.js) instead of a page-owned WebSocket.
+      Airport/SID-STAR/fix reference data (data.js) is loaded live from
+      https://24flight.org/24Pilot/js/data.js, falling back to the bundled
+      copy in areas/map/js/data.js if that fetch fails.
       Edit these files directly — they are the desktop map's own source.
     -->
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
@@ -658,7 +661,10 @@
          window['24data'] so the vendored upstream map runs unmodified. -->
     <script src="js/24pilot-bridge.js"></script>
     <script src="/unified/plugins/Leaflet.ContinuousZoom.js"></script>
-    <script src="/areas/map/js/data.js"></script>
+    <!-- Airport / SID-STAR / fixes data comes straight from the live
+         web frontend (instead of the vendored copy) so it never goes stale.
+         onerror falls back to the bundled copy if the CDN is unreachable. -->
+    <script src="https://24flight.org/24Pilot/js/data.js" onerror="var s=document.createElement('script');s.src='/areas/map/js/data.js';document.head.appendChild(s);"></script>
     <script src="/areas/map/js/index.js"></script>
     <script src="https://unpkg.com/three@0.160.0/build/three.min.js"></script>
         <script>

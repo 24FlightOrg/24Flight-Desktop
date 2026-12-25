@@ -3,13 +3,8 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import fs from 'fs';
 import crypto from 'crypto';
-import { exec } from 'child_process';
-import { promisify } from 'util';
-const execAsync = promisify(exec);
 import express from "express";
-import { initWS, sendWS, getWSStatus, latestWorldState, setOverlayWindow, reconnectWS } from './ws/24data.js';
-
-import { OverlayController, OVERLAY_WINDOW_OPTS } from 'electron-overlay-window'
+import { initWS, sendWS, getWSStatus, latestWorldState, reconnectWS } from './ws/24data.js';
 
 import discordrpcimport from './ipc/discord.cjs'
 const { setupRPC, getStartTimestamp, setStartTimestamp } = discordrpcimport;
@@ -421,9 +416,7 @@ function setupAutoUpdater() {
 
 // Hardware acceleration stays ON: the upstream 24Pilot 3D map (WebGL) is
 // unusably choppy on software rendering ("GPU stall due to ReadPixels").
-// The overlay window relies on transparency, not on disabled HW accel, so
-// this doesn't affect it; if a future GPU driver misbehaves, opt out with
-// FLIGHT_DISABLE_HW_ACCEL=1.
+// If a future GPU driver misbehaves, opt out with FLIGHT_DISABLE_HW_ACCEL=1.
 if (process.env.FLIGHT_DISABLE_HW_ACCEL === '1') app.disableHardwareAcceleration();
 
 app.whenReady().then(async () => {
@@ -468,10 +461,6 @@ app.whenReady().then(async () => {
 
   globalShortcut.register('CommandOrControl+Shift+Alt+K', () => {
     stopAutopilotPayload();
-  });
-
-  globalShortcut.register('CommandOrControl+J', () => {
-    toggleOverlayInteractivity();
   });
 
   let windowHeight = 680;
@@ -1089,199 +1078,3 @@ ipcMain.handle('init-java-worker', async () => {
   return getJavaWorkerStatus();
 });
 
-let overlayWin = null;
-let isOverlayActive = false;
-let isOverlayInteractable = false;
-let overlaySessionLocked = false;
-
-function toggleOverlayInteractivity() {
-  if (!overlayWin || overlayWin.isDestroyed() || !overlayWin.isVisible()) return;
-  if (isOverlayInteractable) {
-    isOverlayInteractable = false;
-    OverlayController.focusTarget();
-    try { overlayWin.webContents.send('focus-change', false); } catch (e) { }
-  } else {
-    isOverlayInteractable = true;
-    OverlayController.activateOverlay();
-    try { overlayWin.webContents.send('focus-change', true); } catch (e) { }
-  }
-}
-
-ipcMain.handle('overlay-start', async (event, options = {}) => {
-  if (overlaySessionLocked) {
-    return {
-      success: false,
-      locked: true,
-      error: 'Overlay was already stopped once this session. Restart the app to use it again.'
-    };
-  }
-
-  try {
-    let title = (typeof options === 'string' ? options : options?.title) || 'GeoFS';
-    title = title.trim();
-
-    try {
-      if (process.platform === 'win32') {
-        const { stdout } = await execAsync('powershell -NoProfile -Command "Get-Process | Where-Object {$_.MainWindowTitle -ne \'\'} | Select-Object -ExpandProperty MainWindowTitle"');
-        const titles = stdout.split(/\r?\n/).map(t => t.trim()).filter(t => t.length > 0);
-        const matched = titles.find(t => t.toLowerCase().includes(title.toLowerCase()));
-        if (matched) {
-          title = matched;
-        }
-      }
-    } catch (err) { }
-
-    const callsign = typeof options === 'object' ? options?.callsign : '';
-    const url = `http://localhost:${SERVER_PORT}/overlay/overlay.html${callsign ? '?callsign=' + encodeURIComponent(callsign) : ''}`;
-
-    if (!overlayWin || overlayWin.isDestroyed()) {
-      overlayWin = new BrowserWindow({
-        width: 1200,
-        height: 800,
-        ...OVERLAY_WINDOW_OPTS,
-        transparent: true,
-        frame: false,
-        show: false,
-        webPreferences: {
-          devTools: false,
-          nodeIntegration: false,
-          contextIsolation: true,
-          preload: path.join(__dirname, 'preload.js')
-        }
-      });
-
-      try {
-        overlayWin.webContents.openDevTools({ mode: 'detach', activate: false });
-      } catch (e) { }
-
-      overlayWin.on('blur', () => {
-        try {
-          isOverlayInteractable = false;
-          OverlayController.focusTarget();
-          if (overlayWin && !overlayWin.isDestroyed()) {
-            overlayWin.webContents.send('focus-change', false);
-          }
-        } catch (e) { }
-      });
-
-      overlayWin.on('show', () => {
-        if (overlaySessionLocked && overlayWin && !overlayWin.isDestroyed()) {
-          try { overlayWin.hide(); } catch (e) { }
-        }
-      });
-
-      overlayWin.on('closed', () => {
-        overlayWin = null;
-        isOverlayActive = false;
-        isOverlayInteractable = false;
-        overlaySessionLocked = true;
-        setOverlayWindow(null);
-      });
-    }
-
-    overlayWin.loadURL(url);
-    overlayWin.show();
-    OverlayController.attachByTitle(overlayWin, title, { hasTitleBarOnMac: true });
-    isOverlayActive = true;
-    isOverlayInteractable = false;
-    setOverlayWindow(overlayWin);
-
-    const toggleKey = 'CmdOrCtrl+Shift+O';
-    globalShortcut.unregister(toggleKey);
-    globalShortcut.register(toggleKey, () => {
-      toggleOverlayInteractivity();
-    });
-
-    return { success: true, title };
-  } catch (e) {
-    console.error('Error starting overlay:', e);
-    return { success: false, error: e.message };
-  }
-});
-
-ipcMain.handle('overlay-stop', () => {
-  try {
-    globalShortcut.unregister('CmdOrCtrl+Shift+O');
-    setOverlayWindow(null);
-    if (overlayWin && !overlayWin.isDestroyed()) {
-      try {
-        OverlayController.focusTarget();
-      } catch (e) { }
-      try { overlayWin.setIgnoreMouseEvents(true, { forward: true }); } catch (e) { }
-      overlayWin.hide();
-    }
-    isOverlayActive = false;
-    isOverlayInteractable = false;
-    overlaySessionLocked = true;
-    return { success: true, locked: true };
-  } catch (e) {
-    console.error('Error stopping overlay:', e);
-    return { success: false, error: e.message };
-  }
-});
-
-ipcMain.handle('get-overlay-status', () => {
-  return {
-    active: isOverlayActive && !!(overlayWin && !overlayWin.isDestroyed() && overlayWin.isVisible()),
-    locked: overlaySessionLocked
-  };
-});
-
-ipcMain.handle('overlay-focus-target', () => {
-  try {
-    isOverlayInteractable = false;
-    OverlayController.focusTarget();
-    if (overlayWin && !overlayWin.isDestroyed()) {
-      overlayWin.webContents.send('focus-change', false);
-    }
-    return true;
-  } catch (e) {
-    return false;
-  }
-});
-
-ipcMain.handle('overlay-activate', () => {
-  try {
-    isOverlayInteractable = true;
-    OverlayController.activateOverlay();
-    if (overlayWin && !overlayWin.isDestroyed()) {
-      overlayWin.webContents.send('focus-change', true);
-    }
-    return true;
-  } catch (e) {
-    return false;
-  }
-});
-
-ipcMain.handle('overlay-toggle-interactive', () => {
-  toggleOverlayInteractivity();
-  return isOverlayInteractable;
-});
-
-ipcMain.handle('overlay-set-ignore-mouse-events', (event, ignore, options) => {
-  try {
-    if (overlayWin && !overlayWin.isDestroyed()) {
-      overlayWin.setIgnoreMouseEvents(ignore, options || {});
-    }
-    return true;
-  } catch (e) {
-    console.error('overlay-set-ignore-mouse-events error:', e);
-    return false;
-  }
-});
-
-ipcMain.handle('get-window-titles', async () => {
-  try {
-    if (process.platform === 'win32') {
-      const { stdout } = await execAsync('powershell -NoProfile -Command "Get-Process | Where-Object {$_.MainWindowTitle -ne \'\'} | Select-Object -ExpandProperty MainWindowTitle"');
-      const titles = stdout
-        .split(/\r?\n/)
-        .map(t => t.trim())
-        .filter(t => t.length > 0 && !t.includes('24Flight') && !t.includes('Task Manager'));
-      return Array.from(new Set(titles));
-    }
-  } catch (err) {
-    console.error('Error fetching window titles:', err);
-  }
-  return ['GeoFS', 'Roblox', 'Flight Simulator'];
-});

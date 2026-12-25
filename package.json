@@ -1,6 +1,6 @@
 {
   "name": "24flight",
-  "version": "0.2.0-beta",
+  "version": "0.2.1-beta",
   "description": "24Flight",
   "main": "app/src/server.js",
   "type": "module",
@@ -179,7 +179,6 @@
   },
   "dependencies": {
     "discord-rpc-electron": "^4.0.2",
-    "electron-overlay-window": "^4.1.0",
     "electron-updater": "^6.8.9",
     "express": "^5.2.1",
     "sudo-prompt": "^9.2.1",
