@@ -53,9 +53,13 @@ async function probeInternet() {
   // Quick, cache-busting request to the same host the app depends on. Any
   // HTTP response at all (even an error status) means the network path works.
   try {
-    const res = await net.fetch(`${WEB_BASE_URL}/`, { method: 'GET', redirect: 'manual' });
+    const res = await net.fetch(`${WEB_BASE_URL}/`, { method: 'GET', redirect: 'manual', signal: AbortSignal.timeout(5000) });
     if (res) return true;
   } catch { /* fall through */ }
+  // A live data websocket is ground truth too -- net.isOnline() is known to
+  // lag / false-negative on some networks (VPNs, metered links) and must not
+  // overrule a socket that is demonstrably connected to the same host.
+  if (getWSStatus() === 'online') return true;
   return net.isOnline();
 }
 
@@ -606,15 +610,20 @@ function startClerkLogin() {
     // One-time nonce: only accept a callback token that matches this login attempt.
     const expectedState = crypto.randomBytes(16).toString('hex');
     const loginUrl = `${WEB_BASE_URL}/oauth/login?state=${encodeURIComponent(expectedState)}`;
-    authView.webContents.loadURL(loginUrl).catch(() => {
-      // The remote sign-in page couldn't load (almost always: no internet).
-      // Show the dedicated offline page instead of a blank error view; the
-      // retry loop in onNetworkBack resumes sign-in once we're back.
-      if (!finished) finishWithError(new Error('offline: no internet connection'));
+    authView.webContents.loadURL(loginUrl).catch((err) => {
+      // The remote sign-in page couldn't load. Only call it "offline" when
+      // we really are (probe down AND no live websocket) -- provider/redirect
+      // aborts (ERR_ABORTED, consent hand-offs, ...) also reject loadURL and
+      // were misreported as "no internet" while the app was connected.
+      console.error('Clerk sign-in view failed to load:', err?.message || err);
+      if (!finished && networkOnline === false && getWSStatus() !== 'online') {
+        finishWithError(new Error('offline: no internet connection'));
+      }
     });
 
     let finished = false;
     let timeout = null;
+    let tokenNudges = 0;
 
     const onResize = () => layoutAuthView();
     win.on('resize', onResize);
@@ -697,6 +706,22 @@ function startClerkLogin() {
             };
             finishWithError(new Error(messages[errorCode] || messages.missing_token));
           }
+        } else if (!finished && parsed.origin === WEB_BASE_URL) {
+          // Legal-consent / sign-up landing: after accepting Clerk's legal
+          // consent screen, Clerk drops our redirect_url and lands the
+          // browser on the website home page instead of returning here --
+          // the session IS established, but no token is issued and the user
+          // is stranded on 24flight.org. Mint the desktop token ourselves by
+          // sending the view to the issue endpoint with our state; that
+          // redirects back to /oauth/desktop/callback?token=... (handled
+          // above) or, if more sign-in is needed, to /login which returns
+          // here afterwards. Nudge at most 3 times to avoid a loop.
+          const isIssueEndpoint = parsed.pathname === '/oauth/desktop/issue';
+          const isLoginPage = parsed.pathname.startsWith('/login') || parsed.pathname.startsWith('/sign-in') || parsed.pathname.startsWith('/sign-up');
+          if (!isIssueEndpoint && !isLoginPage && tokenNudges < 3) {
+            tokenNudges += 1;
+            authView.webContents.loadURL(`${WEB_BASE_URL}/oauth/desktop/issue?state=${encodeURIComponent(expectedState)}`).catch(() => {});
+          }
         }
       } catch (err) {
         console.error('Error parsing OAuth URL:', err);
@@ -708,8 +733,12 @@ function startClerkLogin() {
     // the attempt here, Discord finishes there, and the callback back into
     // Electron fails with 403 authorization_invalid. The session already sends
     // a Chrome-like UA (see configureDesktopAuthSession), which is what stops
-    // Discord's Cloudflare 40333, so let Discord load in-app too.
+    // Discord's Cloudflare 40333, so let Discord load in-app too. (The
+    // legal-consent landing case is handled in handleToken above.)
     authView.webContents.on('will-redirect', (event, url) => {
+      handleToken(event, url);
+    });
+    authView.webContents.on('will-navigate', (event, url) => {
       handleToken(event, url);
     });
     authView.webContents.on('did-navigate', (event, url) => handleToken(event, url));

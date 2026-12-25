@@ -102,7 +102,7 @@
                 await window.electronAuth.openLogin();
             } catch (err) {
                 const msg = err && err.message ? err.message : String(err || 'Sign-in failed. Please try again.');
-                if (msg.includes('offline') || (window.appStatus && window.appStatus.isOffline())) {
+                if (msg.includes('offline')) { // (renderer-side isOffline() can be stale -- don't let it invent an offline error)
                     // Main process shows the dedicated offline page and will
                     // resume sign-in automatically — nothing to retry here.
                     errEl.textContent = 'No internet connection. Connect to the internet to sign in.';
